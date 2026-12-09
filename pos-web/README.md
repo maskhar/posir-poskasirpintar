@@ -1,6 +1,6 @@
 # POSIR - POS Kasir Pintar — backend dan dashboard web (Laravel)
 
-Asal proyek: [karuhun-developer/pos-web](https://github.com/karuhun-developer/pos-web). Rebrand dan pengembangan dilakukan dengan izin pemilik asal. Paket pihak ketiga tetap tunduk pada lisensinya masing-masing (`composer.lock`, `package-lock.json`). Kode proyek ini memakai [MIT License](LICENSE).
+Project POSIR dikelola oleh Mas Kharisman dan Carubra Studio, serta berlisensi [MIT](LICENSE). Dependency pihak ketiga tetap tunduk pada lisensinya masing-masing.
 
 **Aplikasi kasir (POS / point of sale) gratis dan open source untuk warung &
 UMKM.** POSIR adalah backend cloud sekaligus **panel web** untuk

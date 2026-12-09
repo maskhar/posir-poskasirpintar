@@ -5,13 +5,11 @@ login dan memilih outlet secara online, kasir dapat melayani transaksi lokal
 selama batas offline 60 menit; transaksi tertunda disinkronkan saat koneksi
 pulih. Fitur produk, barcode, sesi kasir, cashflow, dan struk thermal berjalan
 di perangkat. QRIS statis perlu verifikasi kasir melalui aplikasi merchant.
-Fork ini memakai lisensi MIT; lihat [LICENSE](LICENSE) dan pertahankan pemberitahuan
-hak cipta kontributor serta lisensi dependency pihak ketiga.
+Project POSIR dikelola oleh Mas Kharisman dan Carubra Studio, berlisensi MIT
+([LICENSE](LICENSE)). Dependency pihak ketiga tetap tunduk pada lisensinya.
 
 APK debug POSIR dibangun secara lokal dari kode ini. Tautan release belum tersedia.
-Backend pasangan: clone `pos-web` (Laravel + Sanctum); proyek sumber: [pos-android](https://github.com/karuhun-developer/pos-android) dan [pos-web](https://github.com/karuhun-developer/pos-web).
-
-Fork berdasarkan karya kontributor proyek sumber, dengan izin pemilik untuk pengembangan dan perubahan lisensi. Hak kontributor dan lisensi dependency pihak ketiga tetap berlaku. Lihat [LICENSE](LICENSE).
+Backend pasangan: project `pos-web` (Laravel + Sanctum).
 
 - **App id:** `com.carubra.pos`
 - **Backend wajib untuk login/sinkron:** clone `pos-web` — Laravel + Sanctum; bukan backend Fastify lama.
@@ -49,7 +47,7 @@ npm run android:open                    # (WSL) buka di Android Studio Windows
 ```
 
 Di Android Studio: tunggu Gradle sync, colok HP (USB debugging), **Run ▶**.
-APK dengan package `com.carubra.pos` merupakan aplikasi terpisah dari package upstream; data lokal aplikasi upstream tidak ikut berpindah. Jangan hapus aplikasi upstream sebelum ekspor dan validasi data lokal. APK debug bukan rilis produksi.
+APK dengan package `com.carubra.pos` tidak otomatis membaca atau memindahkan data lokal dari aplikasi yang memakai package ID berbeda. Sebelum pindah dari aplikasi lain, ekspor dan validasi data lokal. APK debug bukan rilis produksi.
 Debug keystore di-commit (`android/debug.keystore`) supaya **SHA-1 konsisten** di
 semua mesin — lihat [Google Sign-In](docs/features/google-signin-android.md).
 
