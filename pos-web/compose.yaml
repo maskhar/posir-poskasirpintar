@@ -1,0 +1,121 @@
+name: carubra-pos-laravel-dev
+
+services:
+  app:
+    build:
+      context: .
+      target: app
+    restart: unless-stopped
+    environment:
+      APP_NAME: POSIR - POS Kasir Pintar
+      APP_ENV: development
+      APP_DEBUG: "false"
+      APP_URL: ${CARUBRA_POS_APP_URL:-https://app.carubra.com}
+      APP_LOCALE: id
+      PUBLIC_REGISTRATION_ENABLED: ${PUBLIC_REGISTRATION_ENABLED:-false}
+      STORE_DESTRUCTIVE_ACTIONS_ENABLED: ${STORE_DESTRUCTIVE_ACTIONS_ENABLED:-false}
+      REQUIRED_MODIFIERS_ENABLED: ${REQUIRED_MODIFIERS_ENABLED:-false}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-https://app.carubra.com/auth/google/callback}
+      LOG_CHANNEL: stderr
+      LOG_LEVEL: warning
+      DB_CONNECTION: sqlite
+      DB_DATABASE: /var/lib/carubra/database.sqlite
+      CACHE_STORE: database
+      SESSION_DRIVER: database
+      QUEUE_CONNECTION: sync
+      FILESYSTEM_DISK: public
+      MAIL_MAILER: ${MAIL_MAILER:-log}
+      MAIL_SCHEME: ${MAIL_SCHEME:-}
+      MAIL_HOST: ${MAIL_HOST:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-POSIR - POS Kasir Pintar}
+      SUPERADMIN_NAME: POSIR Platform Admin
+      SUPERADMIN_EMAIL: ${PLATFORM_ADMIN_EMAIL:-bimokharis1810@gmail.com}
+      SUPERADMIN_PASSWORD: ${DEV_SEED_PASSWORD_SUPERADMIN:?Set DEV_SEED_PASSWORD_SUPERADMIN in private env file}
+      OWNER_SEED_EMAIL: owner@carubra.local
+      OWNER_SEED_PASSWORD: ${DEV_SEED_PASSWORD:?Set DEV_SEED_PASSWORD in private env file}
+    volumes:
+      # Keep persistent SQLite outside database/ so its volume cannot mask
+      # migration files baked into the application image.
+      - sqlite_data:/var/lib/carubra
+      - app_storage:/var/www/html/storage
+      - app_key:/run/secrets/carubra-pos-app-key
+    expose:
+      - "9000"
+    networks:
+      app_internal:
+        aliases:
+          - carubra-pos-php
+    healthcheck:
+      test: ["CMD-SHELL", "php -r 'exit(@fsockopen(\"127.0.0.1\", 9000) ? 0 : 1);'"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+
+  web:
+    build:
+      context: .
+      target: web
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:37181:80"
+    volumes:
+      - app_storage:/var/www/html/storage:ro
+    networks:
+      app_internal:
+      carubra-network:
+        aliases:
+          - carubra-pos-web
+      maskhar-network:
+        aliases:
+          - carubra-pos-web
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/up"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  test:
+    profiles: ["test"]
+    build:
+      context: .
+      target: app-test
+    entrypoint: ["php", "artisan"]
+    command: ["test"]
+    volumes:
+      - ./tests:/var/www/html/tests:ro
+    environment:
+      APP_ENV: testing
+      APP_DEBUG: "false"
+      APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      DB_CONNECTION: sqlite
+      DB_DATABASE: ":memory:"
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      QUEUE_CONNECTION: sync
+
+volumes:
+  sqlite_data:
+  app_storage:
+  app_key:
+    external: true
+    name: carubra-pos-laravel-dev_app_key
+
+networks:
+  app_internal:
+    # Private application network with outbound egress for Google OAuth/release metadata.
+    # PHP-FPM still has no published port and no alias on shared external networks.
+  carubra-network:
+    external: true
+  maskhar-network:
+    external: true

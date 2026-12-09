@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1254" height="1254" viewBox="0 0 1254 1254" role="img" aria-labelledby="title">
+  <title id="title">Ikon POSIR — Pos Kasir Pintar</title>
+  <defs>
+    <linearGradient id="fuji" x1="0.42" y1="0" x2="0.58" y2="1">
+      <stop offset="0" stop-color="#61C504"/>
+      <stop offset="1" stop-color="#50B603"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#fuji)" d="M308 88H930C1066 88 1175 202 1175 338V934C1175 1071 1067 1182 930 1182H311C174 1182 69 1071 69 934V338C69 202 173 88 308 88Z"/>
+  <path fill="#FDFCFC" fill-rule="evenodd" d="M491 279H817C907 279 975 345 975 451 C975 527 954 608 905 666C860 720 804 743 733 743H659 L608 1000L535 923L459 1000L383 923L299 1000 C291 1008 280 1002 283 991L364 387C373 320 421 279 491 279Z M526 413H771A37 37 0 0 1 771 487H526A37 37 0 0 1 526 413Z M504 536H745A35 35 0 0 1 745 606H504A35 35 0 0 1 504 536Z M484 657H602A32.5 32.5 0 0 1 602 722H484A32.5 32.5 0 0 1 484 657Z"/>
+</svg>

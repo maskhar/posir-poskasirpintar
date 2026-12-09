@@ -1,0 +1,58 @@
+<?php
+
+namespace App\Http\Controllers\Web;
+
+use App\Actions\Store\CreateStore;
+use App\Http\Controllers\Controller;
+use App\Models\BusinessProfile;
+use App\Models\User;
+use App\Support\StoreCreationAccess;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class StoreCreationController extends Controller
+{
+    public function create(Request $request, StoreCreationAccess $access): Response
+    {
+        $user = $request->user();
+        abort_unless($user->onboarding_status === 'completed' && ! $user->isSuperadmin()
+            && $access->canCreate($user), 403);
+
+        $profile = BusinessProfile::query()->where('owner_id', $user->id)->first();
+
+        return Inertia::render('Store/Create', [
+            'businessProfile' => $profile ? ['name' => $profile->name, 'type' => $profile->type] : null,
+        ]);
+    }
+
+    public function store(Request $request, CreateStore $create, StoreCreationAccess $access): RedirectResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'address' => ['required', 'string', 'max:1000'],
+            'phone' => ['nullable', 'string', 'max:24'],
+        ]);
+
+        DB::transaction(function () use ($request, $create, $data, $access): void {
+            $user = User::query()->lockForUpdate()->findOrFail($request->user()->id);
+            abort_unless($user->onboarding_status === 'completed' && ! $user->isSuperadmin()
+                && $access->canCreate($user), 403);
+
+            $recovering = $access->canRecover($user);
+            $store = $create->handle($user, $data['name']);
+            $store->update(['address' => $data['address'], 'phone' => $data['phone'] ?? null]);
+            if ($recovering) {
+                $user->forceFill(['current_store_id' => $store->id])->save();
+            }
+            // Keep the old outlet until its local outbox is fully reconciled.
+            // The owner must explicitly choose the new shop.
+        });
+
+        $request->session()->put('store_selection_required', true);
+
+        return redirect()->route('stores.select')->with('success', 'Toko dibuat. Pilih toko untuk melanjutkan.');
+    }
+}

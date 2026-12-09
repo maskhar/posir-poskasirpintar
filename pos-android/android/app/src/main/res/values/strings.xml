@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">POSIR</string>
+    <string name="title_activity_main">POSIR</string>
+    <string name="package_name">com.carubra.pos</string>
+    <string name="custom_url_scheme">com.carubra.pos</string>
+</resources>

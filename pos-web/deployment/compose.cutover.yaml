@@ -1,0 +1,9 @@
+# Aktifkan hanya sesudah container lama yang memiliki alias dashboard berhenti.
+# Cloudflare Tunnel origin saat ini dilaporkan http://dashboard:80.
+services:
+  web:
+    networks:
+      carubra-network:
+        aliases:
+          - carubra-pos-web
+          - dashboard

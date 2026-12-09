@@ -1,0 +1,55 @@
+<?php
+
+namespace App\Actions\Catalog;
+
+use App\Actions\Sync\WriteEntity;
+use App\Models\Media;
+use Illuminate\Http\UploadedFile;
+use App\Support\StoreContext;
+
+/**
+ * Gambar produk tidak disimpan sebagai file lepas: ia jadi baris entity `media`
+ * supaya ikut tersinkron ke Android. Byte-nya dikirim sebagai base64 lewat
+ * WriteEntity → ApplyChange sudah punya jalur "base64 masuk, remote_url keluar"
+ * (StoreMediaPayload), jadi tidak ada kode upload baru di sini.
+ *
+ * Nilai yang dikembalikan adalah ref `media://<id>` — format yang dibaca klien
+ * (carubra-pos/src/stores/media.ts) untuk kolom products.image_path.
+ */
+class StoreProductImage
+{
+    public function __construct(private readonly WriteEntity $writer) {}
+
+    public function handle(UploadedFile $file): string
+    {
+        $binary = (string) file_get_contents($file->getRealPath());
+        $hash = hash('sha256', $binary);
+
+        // Dedup by hash, sama seperti klien: unggah gambar yang sama dua kali
+        // tidak menggandakan baris media (dan tidak mengirim ulang byte-nya).
+        $existing = Media::query()->where('hash', $hash)->whereNull('deleted_at')->first();
+        if ($existing !== null) {
+            return "media://{$existing->id}";
+        }
+
+        $size = @getimagesize($file->getRealPath());
+
+        $mime = $file->getMimeType();
+        if (! in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)
+            || ! @getimagesizefromstring($binary)
+            || strlen($binary) > (int) config('sync.media_max_binary_bytes', 6 * 1024 * 1024)
+            || StoreContext::id() === null) {
+            throw new \InvalidArgumentException('Gambar tidak valid atau terlalu besar.');
+        }
+        $id = $this->writer->upsert('media', [
+            'mime' => $mime,
+            'width' => $size[0] ?? null,
+            'height' => $size[1] ?? null,
+            'bytes' => strlen($binary),
+            'hash' => $hash,
+            'data' => base64_encode($binary),
+        ]);
+
+        return "media://{$id}";
+    }
+}

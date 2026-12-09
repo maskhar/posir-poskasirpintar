@@ -1,0 +1,68 @@
+<?php
+
+use App\Http\Controllers\Web\Admin\AdminDashboardController;
+use App\Http\Controllers\Web\Admin\AdminDonationController;
+use App\Http\Controllers\Web\Admin\AdminDonationSettingsController;
+use App\Http\Controllers\Web\Admin\AdminStoreController;
+use App\Http\Controllers\Web\Admin\AdminStoreLifecycleController;
+use App\Http\Controllers\Web\Admin\AdminSyncController;
+use App\Http\Controllers\Web\Admin\AdminUserController;
+use App\Http\Controllers\Web\Admin\AdminUserLifecycleController;
+use App\Http\Middleware\EnsureOnboardingComplete;
+use Illuminate\Support\Facades\Route;
+
+/*
+ * Area platform (lintas toko). Sengaja TANPA middleware 'store': halaman di
+ * sini membaca lintas tenant dan melakukannya secara eksplisit dengan
+ * withoutGlobalScope(StoreScope::class) di query masing-masing.
+ */
+Route::middleware(['auth', EnsureOnboardingComplete::class, 'superadmin'])
+    ->prefix('admin')
+    ->name('admin.')
+    ->group(function () {
+        Route::get('/', AdminDashboardController::class)->name('dashboard');
+
+        Route::get('toko', [AdminStoreController::class, 'index'])->name('stores.index');
+        Route::get('toko/{store}', [AdminStoreController::class, 'show'])->name('stores.show');
+        Route::get('toko/{store}/lifecycle-impact', [AdminStoreLifecycleController::class, 'impact'])->name('stores.lifecycle-impact');
+        Route::post('toko/{store}/reset-permanen', [AdminStoreLifecycleController::class, 'hardReset'])
+            ->middleware('throttle:2,1')->name('stores.hard-reset');
+        Route::delete('toko/{store}/hapus-permanen', [AdminStoreLifecycleController::class, 'deletePermanent'])
+            ->middleware('throttle:2,1')->name('stores.delete-permanent');
+        Route::post('toko/pembersihan/{purgeJob}/ulangi', [AdminStoreLifecycleController::class, 'retryCleanup'])
+            ->middleware('throttle:3,1')->name('stores.purge.retry');
+        Route::post('toko/{store}/arsipkan', [AdminStoreController::class, 'archive'])->name('stores.archive');
+        Route::post('toko/{store}/toko-baru', [AdminStoreController::class, 'fresh'])->name('stores.fresh');
+        Route::post('toko/{store}/alih-pemilik', [AdminStoreController::class, 'transferOwner'])->name('stores.transfer-owner');
+        Route::post('toko/{store}/anggota/{user}/cabut', [AdminStoreController::class, 'revokeMember'])
+            ->name('stores.members.revoke');
+
+        Route::get('pengguna', [AdminUserController::class, 'index'])->name('users.index');
+        Route::post('pengguna', [AdminUserController::class, 'store'])->name('users.store');
+        Route::post('pengguna/{user}/status', [AdminUserLifecycleController::class, 'setStatus'])->name('users.status');
+        Route::post('pengguna/{user}/reset-password', [AdminUserLifecycleController::class, 'sendPasswordReset'])
+            ->middleware('throttle:5,1')->name('users.password-reset');
+        Route::post('pengguna/{user}/password-sementara', [AdminUserLifecycleController::class, 'setTemporaryPassword'])
+            ->middleware('throttle:5,1')->name('users.password-temporary');
+        Route::get('pengguna/{user}/hapus-permanen/impact', [AdminUserLifecycleController::class, 'deletionImpact'])
+            ->middleware('throttle:admin-user-deletion-impact')->name('users.deletion-impact');
+        Route::delete('pengguna/{user}/hapus-permanen', [AdminUserLifecycleController::class, 'deletePermanently'])
+            ->middleware('throttle:admin-user-deletion-confirm')->name('users.delete-permanent');
+        Route::post('pengguna/pembersihan/{purge}/ulangi', [AdminUserLifecycleController::class, 'retryPurge'])
+            ->middleware('throttle:admin-user-deletion-cleanup')->name('users.purge.retry');
+        Route::post('pengguna/{user}/superadmin', [AdminUserController::class, 'toggleSuperadmin'])
+            ->name('users.superadmin');
+
+        Route::get('sync', AdminSyncController::class)->name('sync.index');
+
+        Route::get('donasi', [AdminDonationController::class, 'index'])->name('donations.index');
+        Route::put('donasi/{donation}', [AdminDonationController::class, 'update'])->name('donations.update');
+        Route::get('donasi/ekspor/csv', [AdminDonationController::class, 'export'])->name('donations.export');
+
+        Route::get('donasi/pengaturan', [AdminDonationSettingsController::class, 'edit'])
+            ->name('donations.settings');
+        // POST, bukan PUT: formulirnya mengunggah gambar QRIS, dan PHP tidak
+        // mengurai multipart pada request PUT.
+        Route::post('donasi/pengaturan', [AdminDonationSettingsController::class, 'update'])
+            ->name('donations.settings.update');
+    });
