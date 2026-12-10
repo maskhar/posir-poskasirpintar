@@ -26,7 +26,7 @@ beforeEach(function () {
     Storage::fake('local');
 });
 
-it('deletes a detached user, their tokens and avatar, but leaves other accounts intact', function () {
+it('deletes a detached user, frees their email for a fresh Owner registration, and leaves other accounts intact', function () {
     $admin = makeSuperadmin();
     $admin->forceFill(['password' => 'admin-password-123456'])->save();
     $target = User::factory()->create();
@@ -43,6 +43,15 @@ it('deletes a detached user, their tokens and avatar, but leaves other accounts 
         ->and($other->fresh())->not->toBeNull()
         ->and(Storage::disk('local')->exists("member-avatars/users/{$target->id}/photo.jpg"))->toBeFalse()
         ->and(UserLifecyclePurge::query()->latest()->first()->status)->toBe('complete');
+
+    config(['platform.public_registration' => true]);
+    $this->postJson('/api/v1/auth/register', [
+        'name' => 'Akun Owner Baru',
+        'email' => $target->email,
+        'password' => 'password-baru-123',
+    ])->assertCreated()->assertJsonPath('user.onboarding_status', 'pending');
+
+    expect(User::query()->where('email', $target->email)->count())->toBe(1);
 });
 
 it('deletes owned stores and exclusive cashiers but preserves shared cashier and their other store', function () {

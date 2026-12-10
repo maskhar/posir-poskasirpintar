@@ -45,7 +45,12 @@ const ALL_NAV = [
   { name: 'payment-evidence.index', label: 'Bukti Pembayaran', icon: ClipboardCheck, ownerOnly: true },
   { name: 'cashflow.index', label: 'Arus Kas', icon: Wallet, permission: 'cashflow.manage' },
   { name: 'reports.index', label: 'Laporan', icon: BarChart3, permission: 'reports.view' },
-  { name: 'io.index', label: 'Impor/Ekspor', icon: FileSpreadsheet },
+  {
+    name: 'io.index',
+    label: 'Impor/Ekspor',
+    icon: FileSpreadsheet,
+    permissionsAny: ['reports.view', 'catalog.manage', 'cashflow.manage'],
+  },
   { name: 'store.edit', label: 'Outlet & Toko', icon: StoreIcon, ownerOnly: true },
   { name: 'store.receipt-settings.edit', label: 'Struk & QRIS', icon: ReceiptText, ownerOnly: true },
 ]
@@ -58,7 +63,8 @@ const ALL_NAV = [
 const NAV = computed(() =>
   ALL_NAV.filter((item) =>
     (!('ownerOnly' in item) || page.props.auth.current_store?.role === 'owner')
-    && (!item.permission || (user.value?.permissions.includes(item.permission) ?? false)),
+    && (!item.permission || (user.value?.permissions.includes(item.permission) ?? false))
+    && (!('permissionsAny' in item) || (item.permissionsAny?.some((permission) => user.value?.permissions.includes(permission)) ?? false)),
   ),
 )
 

@@ -33,6 +33,24 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+
+        // Release signer wajib disediakan dari environment lokal/CI. Jangan
+        // commit keystore atau password rilis ke repository.
+        def releaseStoreFilePath = System.getenv('POSIR_RELEASE_STORE_FILE')
+        def releaseStorePassword = System.getenv('POSIR_RELEASE_STORE_PASSWORD')
+        def releaseKeyAlias = System.getenv('POSIR_RELEASE_KEY_ALIAS')
+        def releaseKeyPassword = System.getenv('POSIR_RELEASE_KEY_PASSWORD')
+        def hasReleaseSigning = [releaseStoreFilePath, releaseStorePassword, releaseKeyAlias, releaseKeyPassword]
+            .every { value -> value != null && !value.trim().isEmpty() }
+
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(releaseStoreFilePath)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
     }
     buildTypes {
         debug {
@@ -41,6 +59,37 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if ([System.getenv('POSIR_RELEASE_STORE_FILE'), System.getenv('POSIR_RELEASE_STORE_PASSWORD'),
+                System.getenv('POSIR_RELEASE_KEY_ALIAS'), System.getenv('POSIR_RELEASE_KEY_PASSWORD')]
+                .every { value -> value != null && !value.trim().isEmpty() }) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+}
+
+// Fail closed: Android Gradle can otherwise silently produce an unsigned
+// release APK when no release signing config exists.
+gradle.taskGraph.whenReady { taskGraph ->
+    def releaseTasks = taskGraph.allTasks.findAll { task ->
+        task.name in ['assembleRelease', 'bundleRelease', 'packageRelease']
+    }
+    if (!releaseTasks.isEmpty()) {
+        def requiredEnv = [
+            'POSIR_RELEASE_STORE_FILE',
+            'POSIR_RELEASE_STORE_PASSWORD',
+            'POSIR_RELEASE_KEY_ALIAS',
+            'POSIR_RELEASE_KEY_PASSWORD',
+        ]
+        def missingEnv = requiredEnv.findAll { name ->
+            def value = System.getenv(name)
+            value == null || value.trim().isEmpty()
+        }
+        if (!missingEnv.isEmpty()) {
+            throw new GradleException(
+                "Release APK signing is not configured. Set these environment variables outside Git: ${missingEnv.join(', ')}. " +
+                    'Use a dedicated release keystore; never use the debug keystore.'
+            )
         }
     }
 }

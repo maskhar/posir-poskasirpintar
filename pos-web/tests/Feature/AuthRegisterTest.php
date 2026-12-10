@@ -37,6 +37,20 @@ it('registers a new account pending onboarding without prematurely creating a st
         ->and($user->current_store_id)->toBeNull();
 });
 
+it('enforces the same eight-character minimum as web registration', function () {
+    $this->postJson('/api/v1/auth/register', [
+        'name' => 'Sari Warung',
+        'email' => 'short-password@warung.com',
+        'password' => '1234567',
+    ])->assertUnprocessable()->assertJsonValidationErrorFor('password');
+
+    $this->postJson('/api/v1/auth/register', [
+        'name' => 'Sari Warung',
+        'email' => 'minimum-password@warung.com',
+        'password' => '12345678',
+    ])->assertCreated();
+});
+
 it('normalizes email casing and whitespace during API registration', function () {
     $this->postJson('/api/v1/auth/register', [
         'name' => 'Sari Warung',

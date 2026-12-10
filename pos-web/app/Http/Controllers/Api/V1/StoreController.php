@@ -42,18 +42,13 @@ class StoreController extends Controller
         $user = $request->user();
         $store = DB::transaction(function () use ($user, $action, $access, $request): Store {
             $locked = User::query()->lockForUpdate()->findOrFail($user->id);
-            abort_unless($access->canCreate($locked), 403, 'Akun ini tidak dapat membuat toko baru.');
-            $recovering = $access->canRecover($locked);
+            abort_unless($access->canCreate($locked), 403, $access->creationBlockedMessage($locked));
             $store = $action->handle($locked, $request->validated('name'));
             // Detail outlet berlaku untuk setiap cabang, bukan hanya recovery.
             $store->update([
                 'address' => $request->validated('address'),
                 'phone' => $request->validated('phone'),
             ]);
-            if ($recovering) {
-                $locked->forceFill(['current_store_id' => $store->id])->save();
-            }
-
             return $store;
         });
 

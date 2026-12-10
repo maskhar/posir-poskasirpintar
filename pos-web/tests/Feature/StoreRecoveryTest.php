@@ -9,7 +9,7 @@ beforeEach(function () {
     config(['platform.public_registration' => true]);
 });
 
-it('lets a detached cashier explicitly start only a new empty tenant from the web', function () {
+it('does not convert a detached cashier account into an Owner through web recovery', function () {
     $original = makeStore('Toko Lama');
     $cashier = makeMember($original, 'cashier');
     $cashier->stores()->detach($original->id);
@@ -17,18 +17,15 @@ it('lets a detached cashier explicitly start only a new empty tenant from the we
 
     $this->actingAs($cashier)->get(route('stores.unavailable'))
         ->assertOk()->assertInertia(fn ($page) => $page
-            ->component('Store/Unavailable')->where('canCreateStore', true));
+            ->component('Store/Unavailable')->where('canCreateStore', false)
+            ->where('creationMessage', 'Akun ini tidak memiliki outlet aktif dan tidak dapat dipulihkan otomatis menjadi Owner. Hubungi Superadmin; setelah akun lama dihapus permanen, daftar ulang untuk memulai dari awal.'));
     $this->post(route('stores.recover'), ['name' => 'Toko Baru', 'address' => 'Jalan Baru'])
-        ->assertRedirect(route('stores.select'));
+        ->assertForbidden();
 
-    $new = Store::where('name', 'Toko Baru')->sole();
-    expect($new->owner_id)->toBe($cashier->id)
-        ->and($new->address)->toBe('Jalan Baru')
-        ->and($cashier->fresh()->current_store_id)->toBe($new->id)
+    $this->assertDatabaseMissing('stores', ['name' => 'Toko Baru']);
+    expect($cashier->fresh()->current_store_id)->toBeNull()
         ->and($cashier->stores()->whereKey($original->id)->exists())->toBeFalse()
         ->and($original->fresh()->name)->toBe('Toko Lama');
-    $this->get(route('stores.select'))->assertOk()
-        ->assertInertia(fn ($page) => $page->component('Store/Select'));
 });
 
 it('keeps recovery disabled when public registration is disabled', function () {
@@ -36,7 +33,7 @@ it('keeps recovery disabled when public registration is disabled', function () {
     $user = User::factory()->create();
     $this->actingAs($user)->get(route('stores.unavailable'))
         ->assertOk()->assertInertia(fn ($page) => $page
-            ->component('Store/Unavailable')->where('canCreateStore', false));
+            ->component('Store/Unavailable')->where('canCreateStore', false)->has('creationMessage'));
     $this->post(route('stores.recover'), ['name' => 'Toko Baru'])->assertForbidden();
     expect($user->fresh()->stores()->count())->toBe(0);
 });
@@ -50,29 +47,55 @@ it('blocks pending and deactivated web accounts from store recovery', function (
     $this->assertDatabaseMissing('stores', ['name' => 'Inactive']);
 });
 
-it('rejects active cashier membership and preserves existing owner branch flow', function () {
+it('shows a localized subscription message when an owner opens self-service outlet creation', function () {
+    $store = makeStore();
+    $owner = makeMember($store, 'owner');
+    $owner->forceFill(['onboarding_status' => 'completed'])->save();
+
+    $this->actingAs($owner)->get(route('stores.create'))
+        ->assertRedirect(route('stores.select'))
+        ->assertSessionHas('error', 'Paket gratis mencakup 1 outlet. Outlet tambahan memerlukan langganan; fitur langganan belum tersedia.');
+});
+
+it('shows the current outlet and a clear subscription notice without an add-outlet link', function () {
+    $store = makeStore();
+    $owner = makeMember($store, 'owner');
+    $owner->forceFill(['onboarding_status' => 'completed'])->save();
+
+    $this->actingAs($owner)->get(route('stores.select'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page->component('Store/Select')
+            ->where('canCreateStore', false)
+            ->where('creationMessage', 'Paket gratis mencakup 1 outlet. Outlet tambahan memerlukan langganan; fitur langganan belum tersedia.'));
+});
+
+it('rejects cashier recovery and unpaid owner branch creation', function () {
     $original = makeStore();
     $cashier = makeMember($original, 'cashier');
     $this->actingAs($cashier)->post(route('stores.recover'), ['name' => 'Ditolak'])->assertForbidden();
     $owner = makeMember($original, 'owner');
     Sanctum::actingAs($owner);
-    $this->postJson('/api/v1/stores', ['name' => 'Cabang Owner'])->assertCreated();
+    $this->postJson('/api/v1/stores', ['name' => 'Cabang Owner'])
+        ->assertForbidden()
+        ->assertJsonPath('message', 'Paket gratis mencakup 1 outlet. Outlet tambahan memerlukan langganan; fitur langganan belum tersedia.');
+    $this->assertDatabaseMissing('stores', ['name' => 'Cabang Owner']);
     expect($owner->fresh()->current_store_id)->toBe($original->id);
 });
 
-it('recovers a detached account through API without granting prior store access', function () {
+it('does not convert a detached account into an Owner through API recovery', function () {
     $old = makeStore('Toko Lama');
     $user = makeMember($old, 'cashier');
     $user->stores()->detach($old->id);
     $user->forceFill(['current_store_id' => null])->save();
     Sanctum::actingAs($user);
 
-    $result = $this->postJson('/api/v1/stores', ['name' => 'Baru', 'address' => 'Jalan Merdeka'])
-        ->assertCreated()->assertJsonCount(1, 'stores');
-    $id = $result->json('store.id');
-    expect($user->fresh()->current_store_id)->toBe($id)
+    $this->postJson('/api/v1/stores', ['name' => 'Baru', 'address' => 'Jalan Merdeka'])
+        ->assertForbidden()
+        ->assertJsonPath('message', 'Akun ini tidak memiliki outlet aktif dan tidak dapat dipulihkan otomatis menjadi Owner. Hubungi Superadmin; setelah akun lama dihapus permanen, daftar ulang untuk memulai dari awal.');
+    $this->assertDatabaseMissing('stores', ['name' => 'Baru']);
+    expect($user->fresh()->current_store_id)->toBeNull()
         ->and($user->stores()->whereKey($old->id)->exists())->toBeFalse()
-        ->and(Store::findOrFail($id)->address)->toBe('Jalan Merdeka');
+        ->and(Store::find($old->id)->name)->toBe('Toko Lama');
 });
 
 it('blocks API store recovery for pending, disabled or registration-closed accounts', function () {

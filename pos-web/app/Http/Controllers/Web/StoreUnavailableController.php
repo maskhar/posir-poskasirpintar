@@ -31,11 +31,17 @@ class StoreUnavailableController extends Controller
             return redirect()->route('stores.select');
         }
 
-        return Inertia::render('Store/Unavailable', ['canCreateStore' => $access->canRecover($user)]);
+        return Inertia::render('Store/Unavailable', [
+            'canCreateStore' => $access->canRecover($user),
+            'creationMessage' => $access->creationBlockedMessage($user),
+        ]);
     }
 
     public function create(Request $request, CreateStore $create, StoreCreationAccess $access): RedirectResponse
     {
+        abort_unless($access->canRecover($request->user()), 403,
+            $access->creationBlockedMessage($request->user()));
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'address' => ['nullable', 'string', 'max:1000'],

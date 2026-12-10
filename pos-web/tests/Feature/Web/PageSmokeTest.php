@@ -57,6 +57,12 @@ it('renders every parameterless web page for the store owner', function () {
             $response->assertRedirect(route('stores.select'));
             continue;
         }
+        if ('/'.ltrim($path, '/') === route('stores.create', [], false)) {
+            // Factories use legacy accounts with null onboarding state; direct
+            // self-service creation must not render for that incomplete state.
+            $response->assertForbidden();
+            continue;
+        }
 
         expect($response->getStatusCode())
             // /admin butuh superadmin; sisanya harus benar-benar terbuka.

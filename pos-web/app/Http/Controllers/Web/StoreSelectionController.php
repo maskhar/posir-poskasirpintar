@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Models\Store;
+use App\Support\StoreCreationAccess;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -11,7 +12,7 @@ use Inertia\Response;
 
 class StoreSelectionController extends Controller
 {
-    public function index(Request $request): Response|RedirectResponse
+    public function index(Request $request, StoreCreationAccess $access): Response|RedirectResponse
     {
         $user = $request->user();
         if ($user->onboarding_status === 'pending') {
@@ -46,7 +47,8 @@ class StoreSelectionController extends Controller
                 'role' => $store->pivot->role,
             ])->values(),
             'currentStoreId' => $user->current_store_id,
-            'canCreateStore' => true,
+            'canCreateStore' => $access->canCreate($user),
+            'creationMessage' => $access->creationBlockedMessage($user),
         ]);
     }
 

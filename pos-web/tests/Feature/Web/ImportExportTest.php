@@ -42,6 +42,10 @@ it('keeps a cashier away from exports and imports', function () {
     $cashier = makeMember($this->store, 'cashier');
 
     $this->actingAs($cashier)
+        ->get(route('io.index'))
+        ->assertForbidden();
+
+    $this->actingAs($cashier)
         ->get(route('io.export', ['dataset' => 'produk']))
         ->assertForbidden();
 
@@ -51,6 +55,12 @@ it('keeps a cashier away from exports and imports', function () {
             'berkas' => csvUpload("sku,nama,harga\nKOPI-01,Kopi Susu,18000\n"),
         ])
         ->assertForbidden();
+});
+
+it('allows a store owner to open the import and export page', function () {
+    $this->actingAs($this->owner)
+        ->get(route('io.index'))
+        ->assertOk();
 });
 
 it('previews an import without writing anything yet', function () {

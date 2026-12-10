@@ -3,18 +3,17 @@
 use App\Models\Store;
 use Laravel\Sanctum\Sanctum;
 
-it('lets an owner create a new outlet and becomes its owner', function () {
+it('blocks owner self-service outlet creation until a branch subscription exists', function () {
     $store = makeStore();
     $owner = makeMember($store, 'owner');
     Sanctum::actingAs($owner);
 
     $this->postJson('/api/v1/stores', ['name' => 'Cabang Bandung'])
-        ->assertCreated()
-        ->assertJsonPath('store.name', 'Cabang Bandung')
-        ->assertJsonPath('store.role', 'owner')
-        ->assertJsonCount(2, 'stores'); // toko awal + cabang baru
+        ->assertForbidden()
+        ->assertJsonPath('message', 'Paket gratis mencakup 1 outlet. Outlet tambahan memerlukan langganan; fitur langganan belum tersedia.');
 
-    $this->assertDatabaseHas('stores', ['name' => 'Cabang Bandung', 'owner_id' => $owner->id]);
+    $this->assertDatabaseMissing('stores', ['name' => 'Cabang Bandung', 'owner_id' => $owner->id]);
+    expect($owner->fresh()->stores()->count())->toBe(1);
 });
 
 it('forbids cashiers from creating an outlet', function () {

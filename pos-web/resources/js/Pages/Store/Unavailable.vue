@@ -4,7 +4,7 @@ import { LogOut, ShieldAlert, Store } from '@lucide/vue'
 import GuestLayout from '@/Layouts/GuestLayout.vue'
 import Button from '@/Components/ui/Button.vue'
 
-defineProps<{ canCreateStore: boolean }>()
+defineProps<{ canCreateStore: boolean; creationMessage: string }>()
 </script>
 
 <template>
@@ -35,7 +35,7 @@ defineProps<{ canCreateStore: boolean }>()
           </Link>
         </section>
         <p v-else class="mt-4 rounded-xl bg-surface-sunken p-3 text-sm text-ink-muted">
-          Pembuatan toko mandiri saat ini tidak tersedia. Hubungi Superadmin untuk mengaktifkan akses.
+          {{ creationMessage }}
         </p>
         <div class="mt-6 flex flex-wrap gap-3">
           <Link

@@ -15,11 +15,13 @@ use Inertia\Response;
 
 class StoreCreationController extends Controller
 {
-    public function create(Request $request, StoreCreationAccess $access): Response
+    public function create(Request $request, StoreCreationAccess $access): Response|RedirectResponse
     {
         $user = $request->user();
-        abort_unless($user->onboarding_status === 'completed' && ! $user->isSuperadmin()
-            && $access->canCreate($user), 403);
+        abort_unless($user->onboarding_status === 'completed' && ! $user->isSuperadmin(), 403);
+        if (! $access->canCreate($user)) {
+            return redirect()->route('stores.select')->with('error', $access->creationBlockedMessage($user));
+        }
 
         $profile = BusinessProfile::query()->where('owner_id', $user->id)->first();
 
@@ -30,6 +32,12 @@ class StoreCreationController extends Controller
 
     public function store(Request $request, CreateStore $create, StoreCreationAccess $access): RedirectResponse
     {
+        $user = $request->user();
+        abort_unless($user->onboarding_status === 'completed' && ! $user->isSuperadmin(), 403);
+        if (! $access->canCreate($user)) {
+            return redirect()->route('stores.select')->with('error', $access->creationBlockedMessage($user));
+        }
+
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'address' => ['required', 'string', 'max:1000'],
@@ -38,15 +46,11 @@ class StoreCreationController extends Controller
 
         DB::transaction(function () use ($request, $create, $data, $access): void {
             $user = User::query()->lockForUpdate()->findOrFail($request->user()->id);
-            abort_unless($user->onboarding_status === 'completed' && ! $user->isSuperadmin()
-                && $access->canCreate($user), 403);
+            abort_unless($user->onboarding_status === 'completed' && ! $user->isSuperadmin(), 403);
+            abort_unless($access->canCreate($user), 403, $access->creationBlockedMessage($user));
 
-            $recovering = $access->canRecover($user);
             $store = $create->handle($user, $data['name']);
             $store->update(['address' => $data['address'], 'phone' => $data['phone'] ?? null]);
-            if ($recovering) {
-                $user->forceFill(['current_store_id' => $store->id])->save();
-            }
             // Keep the old outlet until its local outbox is fully reconciled.
             // The owner must explicitly choose the new shop.
         });

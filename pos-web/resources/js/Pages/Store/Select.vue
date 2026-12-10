@@ -10,6 +10,7 @@ const props = defineProps<{
   stores: StoreSummary[]
   currentStoreId: number | null
   canCreateStore: boolean
+  creationMessage: string
 }>()
 
 // Never preselect a store: choosing remains explicit, including one-store accounts.
@@ -91,7 +92,9 @@ function enterStore() {
             >
               Tambah toko
             </Link>
-            <span v-else />
+            <p v-else class="max-w-md text-sm leading-6 text-ink-muted" role="note">
+              {{ creationMessage }}
+            </p>
             <Button class="min-h-11 w-full sm:w-auto" :disabled="!selectedStore || switching" @click="enterStore">
               {{ switching ? 'Membuka toko…' : selectedStore ? `Masuk ke ${selectedStore.name}` : 'Pilih toko untuk lanjut' }}
               <ArrowRight v-if="!switching" class="size-4" aria-hidden="true" />
