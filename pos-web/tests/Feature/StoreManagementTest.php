@@ -10,7 +10,7 @@ it('blocks owner self-service outlet creation until a branch subscription exists
 
     $this->postJson('/api/v1/stores', ['name' => 'Cabang Bandung'])
         ->assertForbidden()
-        ->assertJsonPath('message', 'Paket gratis mencakup 1 outlet. Outlet tambahan memerlukan langganan; fitur langganan belum tersedia.');
+        ->assertJsonPath('message', 'Paket gratis mencakup 1 outlet. Outlet tambahan memerlukan langganan aktif. Outlet dan data yang sudah ada tetap dapat digunakan.');
 
     $this->assertDatabaseMissing('stores', ['name' => 'Cabang Bandung', 'owner_id' => $owner->id]);
     expect($owner->fresh()->stores()->count())->toBe(1);

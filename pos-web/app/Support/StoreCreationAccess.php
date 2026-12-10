@@ -15,13 +15,16 @@ class StoreCreationAccess
         return false;
     }
 
-    public function canCreate(User $user): bool
+    public function canCreate(User $user, ?OwnerOutletEntitlements $entitlements = null): bool
     {
-        // Until subscription entitlements are implemented and checked here,
-        // fail closed for self-service additional outlets. The first free
-        // outlet is created only by onboarding; platform admin flows use
-        // their own authorization path.
-        return $user->isSuperadmin();
+        // Only established owners can buy/create additional outlets. The
+        // first free outlet is created by onboarding, not recovery.
+        if (! $user->isActive()
+            || ! $user->stores()->wherePivot('role', 'owner')->whereNull('stores.archived_at')->exists()) {
+            return false;
+        }
+
+        return ($entitlements ?? app(OwnerOutletEntitlements::class))->canCreate($user);
     }
 
     public function creationBlockedMessage(User $user): string
@@ -31,7 +34,7 @@ class StoreCreationAccess
         }
 
         if ($user->stores()->wherePivot('role', 'owner')->whereNull('stores.archived_at')->exists()) {
-            return 'Paket gratis mencakup 1 outlet. Outlet tambahan memerlukan langganan; fitur langganan belum tersedia.';
+            return 'Paket gratis mencakup 1 outlet. Outlet tambahan memerlukan langganan aktif. Outlet dan data yang sudah ada tetap dapat digunakan.';
         }
 
         return 'Akun ini tidak memiliki outlet aktif dan tidak dapat dipulihkan otomatis menjadi Owner. Hubungi Superadmin; setelah akun lama dihapus permanen, daftar ulang untuk memulai dari awal.';

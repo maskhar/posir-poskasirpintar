@@ -54,7 +54,7 @@ it('shows a localized subscription message when an owner opens self-service outl
 
     $this->actingAs($owner)->get(route('stores.create'))
         ->assertRedirect(route('stores.select'))
-        ->assertSessionHas('error', 'Paket gratis mencakup 1 outlet. Outlet tambahan memerlukan langganan; fitur langganan belum tersedia.');
+        ->assertSessionHas('error', 'Paket gratis mencakup 1 outlet. Outlet tambahan memerlukan langganan aktif. Outlet dan data yang sudah ada tetap dapat digunakan.');
 });
 
 it('shows the current outlet and a clear subscription notice without an add-outlet link', function () {
@@ -66,7 +66,7 @@ it('shows the current outlet and a clear subscription notice without an add-outl
         ->assertOk()
         ->assertInertia(fn ($page) => $page->component('Store/Select')
             ->where('canCreateStore', false)
-            ->where('creationMessage', 'Paket gratis mencakup 1 outlet. Outlet tambahan memerlukan langganan; fitur langganan belum tersedia.'));
+            ->where('creationMessage', 'Paket gratis mencakup 1 outlet. Outlet tambahan memerlukan langganan aktif. Outlet dan data yang sudah ada tetap dapat digunakan.'));
 });
 
 it('rejects cashier recovery and unpaid owner branch creation', function () {
@@ -77,7 +77,7 @@ it('rejects cashier recovery and unpaid owner branch creation', function () {
     Sanctum::actingAs($owner);
     $this->postJson('/api/v1/stores', ['name' => 'Cabang Owner'])
         ->assertForbidden()
-        ->assertJsonPath('message', 'Paket gratis mencakup 1 outlet. Outlet tambahan memerlukan langganan; fitur langganan belum tersedia.');
+        ->assertJsonPath('message', 'Paket gratis mencakup 1 outlet. Outlet tambahan memerlukan langganan aktif. Outlet dan data yang sudah ada tetap dapat digunakan.');
     $this->assertDatabaseMissing('stores', ['name' => 'Cabang Owner']);
     expect($owner->fresh()->current_store_id)->toBe($original->id);
 });

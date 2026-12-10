@@ -91,6 +91,29 @@ permission & role global (team id null). Middleware `permission:...` (alias di
 → kembalikan URL. `ApplyChange` mengisi `remote_url`, mengosongkan `data` di DB.
 Batas ukuran `config('sync.media_max_bytes')` (default 8MB) → `413`/`invalid_payload`.
 
+## Langganan dan kuota outlet Owner
+
+- `OwnerOutletEntitlements` menghitung kuota sebagai **1 outlet gratis + slot
+  berbayar aktif**. Slot berbayar dimiliki Owner, bukan device atau outlet
+  tertentu. Outlet yang dihitung adalah outlet Owner yang aktif/non-arsip.
+- `OwnerSubscriptionGrant` menyimpan jumlah slot, periode aktif, status, alasan,
+  serta identitas Superadmin yang membuat/mengubah grant. Harga paket tahunan
+  platform berada pada `platform_subscription_settings.annual_price` (nilai awal
+  Rp99.000 per slot per 12 bulan).
+- `OwnerSubscriptionAudit` adalah catatan append-only untuk perubahan harga dan
+  grant: actor, Owner, grant terkait, aksi, keadaan sebelum/sesudah, alasan, dan
+  waktu. Audit tidak bergantung pada foreign key. Hapus permanen Owner
+  membersihkan grant dan audit yang terkait dengannya; referensi actor yang
+  dihapus dianonimkan pada audit lain.
+- Jalur pembuatan outlet web dan API harus memeriksa kuota di server dengan lock
+  transaksi pada Owner agar permintaan bersamaan tidak melewati batas. UI hanya
+  memberi indikasi kuota; keputusan otorisasi tetap di backend.
+- Masa aktif habis atau pencabutan grant tidak menghapus, mengarsipkan, atau
+  menonaktifkan outlet yang telah dibuat. Hanya pembuatan outlet tambahan yang
+  diblokir sampai Owner memiliki slot aktif.
+- Belum ada checkout, integrasi payment gateway, penagihan otomatis, atau paket
+  non-tahunan. Semua grant saat ini merupakan tindakan manual Superadmin.
+
 ## Konfigurasi kunci
 
 - `config/sync.php` — allowlist `entities` (8 nama→kelas model), `device_local`

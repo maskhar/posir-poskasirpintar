@@ -3,6 +3,8 @@
 use App\Models\Store;
 use App\Models\User;
 use App\Models\UserLifecyclePurge;
+use App\Models\OwnerSubscriptionAudit;
+use App\Models\OwnerSubscriptionGrant;
 use App\Actions\Admin\DeleteUserPermanently;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -81,6 +83,47 @@ it('deletes owned stores and exclusive cashiers but preserves shared cashier and
         ->and($shared->fresh()->current_store_id)->toBe($otherStore->id)
         ->and(Storage::disk('public')->exists("media/stores/{$ownedStore->id}/photo.jpg"))->toBeFalse()
         ->and(Storage::disk('public')->exists("media/stores/{$otherStore->id}/keep.jpg"))->toBeTrue();
+});
+
+it('purges owner subscription grants and anonymizes actor identity in surviving audits on permanent deletion', function () {
+    $admin = makeSuperadmin();
+    $admin->forceFill(['password' => 'admin-password-123456'])->save();
+    $owner = User::factory()->create();
+    $otherOwner = User::factory()->create();
+    Store::factory()->create(['owner_id' => $owner->id]);
+    Store::factory()->create(['owner_id' => $otherOwner->id]);
+    $grant = OwnerSubscriptionGrant::query()->create([
+        'owner_user_id' => $owner->id, 'slots' => 2,
+        'starts_at' => now()->startOfDay(), 'ends_at' => now()->addYear()->endOfDay(),
+        'status' => 'active', 'reason' => 'Grant milik owner yang akan dihapus', 'created_by_user_id' => $admin->id,
+    ]);
+    $survivingGrant = OwnerSubscriptionGrant::query()->create([
+        'owner_user_id' => $otherOwner->id, 'slots' => 1,
+        'starts_at' => now()->startOfDay(), 'ends_at' => now()->addYear()->endOfDay(),
+        'status' => 'active', 'reason' => 'Grant owner yang tetap ada', 'created_by_user_id' => $admin->id,
+    ]);
+    OwnerSubscriptionAudit::query()->create([
+        'actor_user_id' => $owner->id, 'owner_user_id' => $owner->id, 'grant_id' => $grant->id,
+        'action' => 'grant_created', 'after_state' => ['slots' => 2], 'reason' => 'Audit terikat pada owner yang dihapus',
+        'occurred_at' => now(),
+    ]);
+    $survivingAudit = OwnerSubscriptionAudit::query()->create([
+        'actor_user_id' => $owner->id, 'owner_user_id' => $otherOwner->id, 'grant_id' => $survivingGrant->id,
+        'action' => 'grant_updated', 'before_state' => ['slots' => 1], 'after_state' => ['slots' => 2],
+        'reason' => 'Audit owner lain dengan actor yang dihapus', 'occurred_at' => now(),
+    ]);
+
+    $preview = app(DeleteUserPermanently::class)->impact($owner, $admin);
+    expect($preview['table_counts']['owner_subscription_grants'])->toBe(1)
+        ->and($preview['table_counts']['owner_subscription_audits'])->toBe(2);
+
+    $this->actingAs($admin)->delete(route('admin.users.delete-permanent', $owner), userDeletionPayload($owner, $admin, 'admin-password-123456'))
+        ->assertRedirect(route('admin.users.index'))->assertSessionHas('success');
+
+    expect(OwnerSubscriptionGrant::query()->where('owner_user_id', $owner->id)->exists())->toBeFalse()
+        ->and($survivingGrant->fresh())->not->toBeNull()
+        ->and(OwnerSubscriptionAudit::query()->where('owner_user_id', $owner->id)->exists())->toBeFalse()
+        ->and($survivingAudit->fresh()->actor_user_id)->toBeNull();
 });
 
 it('rejects superadmin deletion, wrong password and disabled deletion flag', function () {

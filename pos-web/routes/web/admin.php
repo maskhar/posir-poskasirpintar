@@ -5,6 +5,7 @@ use App\Http\Controllers\Web\Admin\AdminDonationController;
 use App\Http\Controllers\Web\Admin\AdminDonationSettingsController;
 use App\Http\Controllers\Web\Admin\AdminStoreController;
 use App\Http\Controllers\Web\Admin\AdminStoreLifecycleController;
+use App\Http\Controllers\Web\Admin\AdminSubscriptionController;
 use App\Http\Controllers\Web\Admin\AdminSyncController;
 use App\Http\Controllers\Web\Admin\AdminUserController;
 use App\Http\Controllers\Web\Admin\AdminUserLifecycleController;
@@ -21,6 +22,15 @@ Route::middleware(['auth', EnsureOnboardingComplete::class, 'superadmin'])
     ->name('admin.')
     ->group(function () {
         Route::get('/', AdminDashboardController::class)->name('dashboard');
+
+        Route::get('langganan', [AdminSubscriptionController::class, 'index'])->name('subscriptions.index');
+        Route::put('langganan/harga', [AdminSubscriptionController::class, 'updatePrice'])->name('subscriptions.price');
+        Route::post('pengguna/{user}/langganan', [AdminSubscriptionController::class, 'storeGrant'])
+            ->middleware('throttle:10,1')->name('subscriptions.grants.store');
+        Route::patch('langganan/{grant}', [AdminSubscriptionController::class, 'updateGrant'])
+            ->middleware('throttle:10,1')->name('subscriptions.grants.update');
+        Route::post('langganan/{grant}/cabut', [AdminSubscriptionController::class, 'revokeGrant'])
+            ->middleware('throttle:10,1')->name('subscriptions.grants.revoke');
 
         Route::get('toko', [AdminStoreController::class, 'index'])->name('stores.index');
         Route::get('toko/{store}', [AdminStoreController::class, 'show'])->name('stores.show');

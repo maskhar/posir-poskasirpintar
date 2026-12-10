@@ -140,6 +140,14 @@ class DeleteUserPermanently
                 'donor_email' => null, 'message' => null,
             ]);
 
+            // Subscription grants are owner entitlements, not transferable
+            // user records. Purge them with the owner; remove owner-linked
+            // audit details and anonymize actor links in any surviving logs.
+            DB::table('owner_subscription_grants')->whereIn('owner_user_id', $deletedUserIds)->delete();
+            DB::table('owner_subscription_audits')->whereIn('owner_user_id', $deletedUserIds)->delete();
+            DB::table('owner_subscription_audits')->whereIn('actor_user_id', $deletedUserIds)
+                ->update(['actor_user_id' => null]);
+
             $users = User::query()->whereIn('id', $deletedUserIds)->lockForUpdate()->get();
             $emails = $users->pluck('email')->all();
             $morph = $lockedTarget->getMorphClass();
@@ -258,6 +266,7 @@ class DeleteUserPermanently
             'shared_member_ids' => $ids($plan['shared_members']),
             'deleted_user_ids' => $plan['deleted_user_ids'],
             'table_counts' => $snapshot['table_counts'],
+            'subscription_state' => $snapshot['subscription_state'],
             'file_inventory' => $snapshot['file_inventory'],
         ];
         // Only ID sets are unordered. Preserve table names and canonical
@@ -289,6 +298,11 @@ class DeleteUserPermanently
             ->count();
         $counts['business_profiles'] = $userIds === [] ? 0
             : DB::table('business_profiles')->whereIn('owner_id', $userIds)->count();
+        $counts['owner_subscription_grants'] = $userIds === [] ? 0
+            : DB::table('owner_subscription_grants')->whereIn('owner_user_id', $userIds)->count();
+        $counts['owner_subscription_audits'] = $userIds === [] ? 0
+            : DB::table('owner_subscription_audits')->where(fn ($query) => $query
+                ->whereIn('owner_user_id', $userIds)->orWhereIn('actor_user_id', $userIds))->count();
         $counts['legacy_sync_previews'] = ($storeIds === [] && $userIds === []) ? 0 : DB::table('legacy_sync_previews')
             ->where(fn ($query) => $query
                 ->when($storeIds !== [], fn ($query) => $query->whereIn('store_id', $storeIds))
@@ -315,7 +329,21 @@ class DeleteUserPermanently
         }
         usort($inventory, fn (array $a, array $b): int => [$a['disk'], $a['path']] <=> [$b['disk'], $b['path']]);
 
-        return ['table_counts' => $counts, 'file_inventory' => $inventory, 'target_avatar_files' => $avatars];
+        $subscriptionState = [
+            'grants' => $userIds === [] ? [] : DB::table('owner_subscription_grants')
+                ->whereIn('owner_user_id', $userIds)->orderBy('id')->get([
+                    'id', 'owner_user_id', 'slots', 'starts_at', 'ends_at', 'status', 'reason', 'created_by_user_id', 'updated_by_user_id',
+                ])->map(fn ($row) => (array) $row)->all(),
+            'audits' => $userIds === [] ? [] : DB::table('owner_subscription_audits')
+                ->where(fn ($query) => $query
+                    ->whereIn('owner_user_id', $userIds)->orWhereIn('actor_user_id', $userIds))
+                ->orderBy('id')->get([
+                    'id', 'actor_user_id', 'owner_user_id', 'grant_id', 'action', 'before_state', 'after_state', 'reason', 'occurred_at',
+                ])->map(fn ($row) => (array) $row)->all(),
+        ];
+
+        return ['table_counts' => $counts, 'file_inventory' => $inventory,
+            'target_avatar_files' => $avatars, 'subscription_state' => $subscriptionState];
     }
 
     /** @param list<int> $storeIds @param list<int> $userIds

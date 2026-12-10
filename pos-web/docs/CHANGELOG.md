@@ -5,6 +5,17 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/) & [SemVer](http
 
 ## [Unreleased]
 
+### Added — Langganan outlet tambahan (administrasi manual)
+- Kuota awal Owner mencakup 1 outlet gratis; slot outlet tambahan memakai harga
+  tahunan awal Rp99.000 per slot untuk 12 bulan.
+- Superadmin dapat mengatur harga tahunan serta memberikan, mengubah, atau
+  mencabut slot Owner secara manual. Setiap perubahan harga/grant tercatat pada
+  audit trail append-only.
+- Kedaluwarsa atau pencabutan grant hanya membatasi pembuatan outlet baru;
+  outlet, transaksi, dan data yang sudah ada tetap dapat diakses.
+- Pembayaran otomatis, payment gateway, dan paket non-tahunan belum termasuk.
+- Rincian: `docs/features/subscriptions.md`.
+
 ### Fixed — Laporan sesi historis dan pergantian outlet
 - Laporan sesi API memuat `actor_name_snapshot` pada Refund historis sehingga nama petugas tidak hilang dari hasil audit.
 - Pergantian outlet di halaman web memuat ulang state halaman; form identitas, struk, dan QRIS outlet lama tidak tertinggal saat outlet aktif berubah.

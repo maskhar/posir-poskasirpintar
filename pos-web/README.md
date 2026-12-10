@@ -64,7 +64,7 @@ OpenAPI hidup (Scramble): `/docs/api` (UI) & `/docs/api.json`.
 |---|---|---|
 | Publik | `/` , `/dukung` | landing POSIR (unduh APK) & halaman donasi |
 | Toko | `/dashboard` … `/pengaturan-toko` | produk, kategori, transaksi, **bukti pembayaran privat + pemeriksaan Owner**, arus kas, sesi kasir, **laporan + chart**, impor/ekspor CSV/XLSX, anggota toko, rekonsiliasi stok Owner |
-| Platform | `/admin` | Superadmin: semua toko, detail katalog/foto/transaksi/anggota, log sync, Owner → cabang → Kasir; provision Owner + toko pertama; siklus akun, reset password, dan hapus permanen akun/toko dengan pratinjau, konfirmasi, backup, dan pembersihan yang dapat diulang |
+| Platform | `/admin` | Superadmin: semua toko, detail katalog/foto/transaksi/anggota, log sync, Owner → cabang → Kasir; provision Owner + toko pertama; siklus akun; grant manual slot langganan outlet dan audit; reset password, serta hapus permanen akun/toko dengan pratinjau, konfirmasi, backup, dan pembersihan yang dapat diulang |
 
 CRUD bisnis normal dari web lewat `WriteEntity` (pembungkus jalur sync yang sama
 dengan `POST /sync/push`), jadi perubahan dari browser **ikut ter-pull perangkat
@@ -79,6 +79,13 @@ edit Kasir, Hard Reset/Hapus Permanen, dan toko kosong ber-ID baru:
 Pengguna akun lama tanpa toko aktif dapat membuka `/toko/tidak-aktif` dan membuat
 toko kosong baru secara sadar bila `PUBLIC_REGISTRATION_ENABLED=true`; toko lama
 tidak dipulihkan. Lihat juga [handoff Android](docs/android-studio-handoff.md).
+
+Ketentuan langganan saat ini: **1 outlet pertama gratis**; setiap outlet tambahan
+memerlukan slot tahunan **Rp99.000 / 12 bulan**. Grant dan pengaturan harga dikelola
+manual oleh Superadmin dan masuk audit trail. Kedaluwarsa/pencabutan hanya menolak
+pembuatan outlet baru, bukan mengunci outlet atau data yang sudah ada. Checkout,
+payment gateway, dan paket selain tahunan belum tersedia. Baca
+[`docs/features/subscriptions.md`](docs/features/subscriptions.md).
 
 ## Setup
 

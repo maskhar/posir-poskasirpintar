@@ -88,9 +88,28 @@ Detail: [`features/web-ui.md`](features/web-ui.md),
 [`features/donations.md`](features/donations.md),
 [`features/import-export.md`](features/import-export.md).
 
+## Langganan outlet tambahan
+
+- Setiap Owner mendapat **1 outlet aktif gratis**.
+- Setiap slot outlet tambahan memakai paket tahunan **Rp99.000 per slot untuk 12
+  bulan**. Harga tahunan dapat diatur Superadmin; pemberian slot untuk saat ini
+  dilakukan manual, bukan melalui checkout atau pembayaran otomatis.
+- Superadmin dapat memberi, mengubah, dan mencabut akses slot tambahan untuk
+  Owner tertentu. Perubahan konfigurasi dan grant dicatat pada audit trail yang
+  memuat pelaku, Owner, perubahan sebelum/sesudah, alasan, dan waktu.
+- Langganan kedaluwarsa atau dicabut hanya memblokir pembuatan outlet baru ketika
+  kuota tidak mencukupi. Outlet yang sudah ada, transaksi, dan datanya tetap dapat
+  diakses; sistem tidak menghapus outlet atau mengunci operasionalnya.
+- Paket bulanan, 3 bulan, dan 6 bulan belum tersedia karena harganya belum
+  ditetapkan. Integrasi payment gateway dan perpanjangan otomatis tetap TODO.
+
+Rincian aturan operasional: [`features/subscriptions.md`](features/subscriptions.md).
+
 ## Non-goals
 - Realtime/websocket (sync = pull berbasis cursor + interval FE).
-- Pembayaran/billing SaaS (donasi ≠ langganan; donasi tidak membuka fitur apa pun).
+- Checkout, payment gateway, dan billing SaaS otomatis (donasi ≠ langganan;
+  donasi tidak membuka fitur apa pun). Langganan outlet saat ini hanya entitlement
+  tahunan yang dikelola manual Superadmin.
 - UI web untuk **kasir bertransaksi** — checkout tetap milik aplikasi Android
   offline-first; web untuk mengelola & melihat, bukan menjual.
 - Role `admin` toko dan `pegawai`, absensi, serta payment gateway dinamis belum
