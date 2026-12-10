@@ -104,10 +104,17 @@ function webProduct(Store $store, User $actor, array $attributes = []): Product
 /** Amplop ChangeEnvelope siap-push. */
 function envelope(string $entity, string $op, array $payload, ?string $id = null): array
 {
+    $testCase = test();
+    $store = property_exists($testCase, 'store') ? $testCase->store : null;
+    $sourceStoreId = $store?->id
+        ?? \Illuminate\Support\Facades\Auth::user()?->current_store_id
+        ?? \App\Support\StoreContext::id();
+
     return [
         'id' => $id ?? 'obx-'.$entity.'-'.($payload['id'] ?? 'x'),
         'entity' => $entity,
         'entityId' => $payload['id'] ?? null,
+        'sourceStoreId' => $sourceStoreId,
         'op' => $op,
         'payload' => $payload,
         'createdAt' => ms(),

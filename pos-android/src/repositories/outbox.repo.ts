@@ -5,6 +5,7 @@ import { uuid } from '@/lib/uuid'
 import type { SyncEntityName } from '@/services/sync/applyPull'
 import { assertPushResultMatchesSubmitted } from '@/services/sync/types'
 import type { PushResult } from '@/services/sync/types'
+import { currentSyncOriginStoreId } from '@/db/syncOrigin'
 
 export interface FailedOutboxChange {
   id: string
@@ -47,6 +48,20 @@ export class OutboxRepository {
     )
   }
 
+  async pendingForStore(storeId: string, limit = 200): Promise<OutboxRow[]> {
+    return this.db.query<OutboxRow>(
+      `SELECT * FROM outbox WHERE status = 'pending' AND source_store_id = ? ORDER BY created_at ASC, rowid ASC LIMIT ?`,
+      [storeId, limit],
+    )
+  }
+
+  async unresolvedSourceStoreIds(): Promise<Array<string | null>> {
+    const rows = await this.db.query<{ source_store_id: string | null }>(
+      `SELECT DISTINCT source_store_id FROM outbox WHERE status IN ('pending', 'failed')`,
+    )
+    return rows.map((row) => row.source_store_id ?? null)
+  }
+
   async countPending(): Promise<number> {
     const rows = await this.db.query<{ n: number }>(
       `SELECT COUNT(*) as n FROM outbox WHERE status = 'pending'`,
@@ -63,6 +78,7 @@ export class OutboxRepository {
 
   async recoverMissingDirty(entities: readonly SyncEntityName[]): Promise<number> {
     let recovered = 0
+    const sourceStoreId = await currentSyncOriginStoreId(this.db)
 
     await this.db.transaction(async (tx) => {
       for (const entity of entities) {
@@ -84,14 +100,15 @@ export class OutboxRepository {
           const op: OutboxOp = row.deleted_at === null ? 'update' : 'delete'
           const payload = op === 'delete' ? { id: row.id, deleted_at: row.deleted_at } : row
           await tx.run(
-            `INSERT INTO outbox (id, entity, entity_id, op, payload, created_at, attempts, status)
-             VALUES (?, ?, ?, ?, ?, ?, 0, 'pending')`,
+            `INSERT INTO outbox (id, entity, entity_id, op, payload, source_store_id, created_at, attempts, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'pending')`,
             [
               uuid(),
               entity,
               row.id,
               op,
               JSON.stringify(payload),
+              sourceStoreId,
               nowMs(),
             ],
           )

@@ -1,10 +1,11 @@
 import { assertPushResultMatchesSubmitted } from './types'
-import type { SyncStatus, ChangeEnvelope, PushResult, PullResult } from './types'
+import type { SyncStatus, SyncPushEnvelope, PushResult, PullResult } from './types'
 import { ApiError } from '@/services/api/client'
 
 /** Bagian ApiClient yang dipakai engine (structural — aman dari unwrap Pinia). */
 export interface SyncApi {
-  syncPush(changes: ChangeEnvelope[]): Promise<PushResult>
+  activeStoreId(): string | null
+  syncPush(changes: SyncPushEnvelope[]): Promise<PushResult>
   syncPull(entity: string, since: number): Promise<PullResult>
 }
 import { OutboxRepository } from '@/repositories/outbox.repo'
@@ -14,6 +15,7 @@ import { getDb, persist } from '@/db/sqlite'
 import { markProductPull } from '@/services/checkoutPolicy'
 import { salesPayloadForApi } from '@/services/paymentAllocations'
 import { saleItemPayloadForApi } from '@/services/modifierSnapshot'
+import { assertOutboxOriginsMatchActiveStore } from './origin'
 
 /**
  * Engine sync ke POSIR. Alur tiap siklus: **push** (kirim outbox pending →
@@ -134,15 +136,23 @@ export class SyncEngine {
 
   private async push(): Promise<void> {
     await this.outbox.recoverMissingDirty(SYNC_ENTITIES)
-    const rows = await this.outbox.pending()
+    const activeStoreId = this.api.activeStoreId()
+    const unresolvedOrigins = await this.outbox.unresolvedSourceStoreIds()
+    assertOutboxOriginsMatchActiveStore(unresolvedOrigins, activeStoreId)
+
+    const rows = await this.outbox.pendingForStore(activeStoreId)
     if (!rows.length) return
 
-    const envelopes: ChangeEnvelope[] = rows.map((r) => {
+    const envelopes: SyncPushEnvelope[] = rows.map((r) => {
+      if (!r.source_store_id || r.source_store_id !== activeStoreId) {
+        throw new Error('Sinkronisasi ditahan karena asal outlet transaksi tidak cocok dengan outlet aktif.')
+      }
       const payload: unknown = JSON.parse(r.payload)
       return {
         id: r.id,
         entity: r.entity,
         entityId: r.entity_id,
+        sourceStoreId: r.source_store_id,
         op: r.op,
         payload: r.op === 'delete'
           ? payload

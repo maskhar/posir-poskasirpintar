@@ -5,9 +5,16 @@ export interface ChangeEnvelope {
   id: string
   entity: string
   entityId: string
+  /** Optional only for explicit legacy snapshot imports where historical source is unknown. */
+  sourceStoreId?: string | null
   op: OutboxOp
   payload: unknown
   createdAt: number
+}
+
+/** Normal incremental `/sync/push` contract must always identify the source outlet. */
+export interface SyncPushEnvelope extends ChangeEnvelope {
+  sourceStoreId: string
 }
 
 export interface RejectedPushChange {

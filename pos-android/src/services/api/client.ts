@@ -1,5 +1,5 @@
 import { parsePushResult } from '@/services/sync/types'
-import type { ChangeEnvelope, PushResult, PullResult } from '@/services/sync/types'
+import type { ChangeEnvelope, SyncPushEnvelope, PushResult, PullResult } from '@/services/sync/types'
 
 /** Bentuk error standar Laravel `{ message, errors }`. */
 export class ApiError extends Error {
@@ -265,6 +265,10 @@ export class ApiClient {
 
   constructor(ctx: ApiContext) {
     this.ctx = ctx
+  }
+
+  activeStoreId(): string | null {
+    return this.ctx.storeId()
   }
 
   private async request<T>(
@@ -588,7 +592,7 @@ export class ApiClient {
   }
 
   // ── Sync ────────────────────────────────────────────────────────────────
-  async syncPush(changes: ChangeEnvelope[]): Promise<PushResult> {
+  async syncPush(changes: SyncPushEnvelope[]): Promise<PushResult> {
     const response = await this.request<unknown>('POST', '/sync/push', { changes })
     return parsePushResult(response)
   }

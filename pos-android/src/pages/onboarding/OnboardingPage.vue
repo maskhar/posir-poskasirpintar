@@ -5,6 +5,7 @@ import { Network } from '@capacitor/network'
 import { ArrowLeft, ArrowRight, Check, Loader2, LogOut, WifiOff } from 'lucide-vue-next'
 import { useAccountStore } from '@/stores/account'
 import { useSyncStore } from '@/stores/sync'
+import { SyncEngine } from '@/services/sync/SyncEngine'
 import type { OnboardingDraft } from '@/services/api/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -16,9 +17,11 @@ const router = useRouter()
 const step = ref<1 | 2>(1)
 const loading = ref(true)
 const sending = ref(false)
+const leaving = ref(false)
 const offline = ref(false)
 const fieldErrors = ref<Partial<Record<keyof OnboardingDraft, string>>>({})
 const errorSummary = ref<HTMLElement | null>(null)
+const logoutError = ref('')
 const fields = ref<Record<keyof OnboardingDraft, string>>({
   owner_name: '',
   owner_phone: '',
@@ -115,8 +118,36 @@ async function next() {
 }
 
 async function leave() {
-  if (sending.value) return
-  try { await account.logout() } finally { await router.replace('/connect') }
+  if (sending.value || leaving.value) return
+  logoutError.value = ''
+  leaving.value = true
+  try {
+    await sync.refreshPending()
+    if (!account.isRecoveryRequired && !account.currentStoreId
+      && account.previousStoreId
+      && account.previousUserId === String(account.user?.id ?? '')
+      && account.stores.some((store) => String(store.id) === account.previousStoreId)) {
+      if (!(await account.selectStore(account.previousStoreId))) {
+        logoutError.value = account.error ?? 'Outlet asal belum dapat dibuka; data tetap tersimpan.'
+        return
+      }
+    }
+    if (!account.currentStoreId && (sync.pending || sync.failedCount || sync.evidencePending)) {
+      logoutError.value = 'Perangkat masih memiliki antrean lokal tanpa outlet asal aktif. Akun tetap masuk; buka pemulihan dan masuk dengan akun/outlet asal. Data tidak dihapus.'
+      if (account.isRecoveryRequired) await router.replace('/connect')
+      return
+    }
+    if (account.currentStoreId && !account.isRecoveryRequired) await sync.flushBeforeLogout()
+    await SyncEngine.duringOutletTransition(async () => {
+      await sync.stop()
+      await account.logout()
+    })
+    await router.replace('/connect')
+  } catch (error) {
+    logoutError.value = error instanceof Error ? error.message : 'Belum dapat keluar dengan aman. Data tetap tersimpan.'
+  } finally {
+    leaving.value = false
+  }
 }
 </script>
 
@@ -129,8 +160,10 @@ async function leave() {
           <h1 class="text-2xl font-semibold text-foreground sm:text-3xl">Siapkan tokomu</h1>
           <p class="text-sm leading-relaxed text-muted-foreground">Lengkapi data pemilik dan usaha sebelum mulai memakai kasir.</p>
         </div>
-        <button type="button" class="flex min-h-12 min-w-12 items-center justify-center rounded-xl border border-border text-foreground transition-colors active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" aria-label="Keluar dari akun" :disabled="sending" @click="leave"><LogOut class="size-5" aria-hidden="true" /></button>
+        <button type="button" class="flex min-h-12 min-w-12 items-center justify-center rounded-xl border border-border text-foreground transition-colors active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" aria-label="Keluar dari akun" :disabled="sending || leaving" @click="leave"><Loader2 v-if="leaving" class="size-5 animate-spin" aria-hidden="true" /><LogOut v-else class="size-5" aria-hidden="true" /></button>
       </header>
+
+      <div v-if="logoutError" class="rounded-xl border border-warning/50 bg-warning/10 p-4 text-sm text-foreground" role="alert">{{ logoutError }}</div>
 
       <div class="flex items-center gap-3" aria-label="Tahap persiapan">
         <div v-for="number in 2" :key="number" class="flex min-w-0 flex-1 items-center gap-2">

@@ -44,10 +44,18 @@ async function confirmLogout() {
   busy.value = true
   logoutError.value = ''
   try {
+    await sync.refreshPending()
+    if (account.isRecoveryRequired && (pending.value || failedCount.value || evidencePending.value)) {
+      throw new Error('Data lokal berasal dari akun/outlet asal. Tetap di pemulihan dan masuk kembali dengan akun asal; sesi belum dikeluarkan dan data tidak dihapus.')
+    }
+    // Flush while source account/outlet is still active. Entering the outlet
+    // transition barrier first would pause sync and deadlock this request.
+    if (account.currentStoreId && !account.isRecoveryRequired) {
+      await sync.flushBeforeLogout()
+    }
     await SyncEngine.duringOutletTransition(async () => {
       await sync.stop()
-      // Logout menyimpan SQLite/outbox. Sinkronisasi antrean memerlukan login
-      // kembali memakai akun dan outlet asal pada perangkat yang sama.
+      // Data cache tetap ada di perangkat; hanya sesi yang dilepas.
       await account.logout()
     })
     open.value = false
@@ -61,9 +69,11 @@ async function confirmLogout() {
     logoutError.value = error instanceof SecureCredentialUnavailableError
       || error instanceof LegacyCredentialRemovalError
       ? 'Gagal keluar dengan aman. Kredensial perangkat belum dihapus.'
-      : 'Gagal keluar. Coba lagi.'
+      : error instanceof Error ? error.message : 'Gagal keluar. Coba lagi.'
     account.error = logoutError.value
-    try { await sync.start() } catch { /* Status sinkronisasi tetap terlihat di halaman akun. */ }
+    if (account.isAuthenticated && sync.status === 'disabled') {
+      try { await sync.start() } catch { /* Status sinkronisasi tetap terlihat di halaman akun. */ }
+    }
   } finally {
     busy.value = false
   }
@@ -78,7 +88,7 @@ async function confirmLogout() {
   <BottomSheet :open="open" title="Keluar dari akun?" @update:open="(value: boolean) => { if (!busy) open = value }">
     <div class="space-y-4 p-5">
       <p class="text-sm leading-relaxed text-muted-foreground">
-        Data transaksi di perangkat tidak dihapus saat keluar.
+        Data transaksi lokal tidak dihapus saat keluar. Jika outlet aktif memiliki antrean, aplikasi mencoba menyinkronkannya lebih dahulu.
       </p>
       <div v-if="checking" class="flex items-center gap-2 text-sm text-muted-foreground" role="status">
         <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Memeriksa antrean lokal…
@@ -90,7 +100,8 @@ async function confirmLogout() {
       <div v-else-if="unsentChanges > 0" class="space-y-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm" role="alert">
         <p class="font-semibold">Ada data yang belum tersinkron</p>
         <p>{{ pending }} perubahan antre · {{ failedCount }} gagal · {{ evidencePending }} bukti pembayaran antre.</p>
-        <p>Masuk lagi memakai akun dan outlet asal pada perangkat ini agar antrean dapat dilanjutkan. Jangan hapus data aplikasi.</p>
+        <p v-if="account.currentStoreId && !account.isRecoveryRequired">Aplikasi akan mencoba mengirim antrean saat Anda konfirmasi. Jika gagal, akun tetap masuk dan data tetap tersimpan.</p>
+        <p v-else>Antrean hanya dapat dikirim setelah outlet asal dipilih dengan akun yang berhak. Data tetap tersimpan; jangan hapus data aplikasi.</p>
       </div>
       <p v-else class="text-sm text-muted-foreground" role="status">Tidak ada antrean perubahan atau bukti pembayaran lokal.</p>
       <p v-if="logoutError" class="flex items-start gap-2 text-sm text-destructive" role="alert">
@@ -100,7 +111,7 @@ async function confirmLogout() {
         <Button type="button" variant="outline" class="min-h-12" :disabled="busy" @click="open = false">Batal</Button>
         <Button type="button" variant="destructive" class="min-h-12" :disabled="busy || checking" @click="confirmLogout">
           <Loader2 v-if="busy" class="size-4 animate-spin" aria-hidden="true" />
-          {{ busy ? 'Keluar…' : 'Ya, keluar' }}
+          {{ busy ? 'Memeriksa sinkronisasi…' : unsentChanges > 0 && account.currentStoreId ? 'Sinkronkan lalu keluar' : 'Ya, keluar' }}
         </Button>
       </div>
     </div>

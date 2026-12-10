@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { Capacitor } from '@capacitor/core'
 import { getDb } from '@/db/sqlite'
 import { resetLocalBusinessData } from '@/db/reset'
+import { currentSyncOriginStoreId } from '@/db/syncOrigin'
 import { SettingsRepository } from '@/repositories/settings.repo'
 import { OutboxRepository } from '@/repositories/outbox.repo'
 import { SyncStateRepository } from '@/repositories/syncState.repo'
@@ -31,6 +32,7 @@ import {
   classifyAccountRecovery,
   isFirstCloudAttachment,
   mayClearKnownStoreCache,
+  shouldResumeSourceOutlet,
   type AccountRecoveryReason,
 } from '@/services/auth/onboardingAccess'
 import { SYNC_ENTITIES } from '@/services/sync/applyPull'
@@ -120,7 +122,10 @@ export const useAccountStore = defineStore('account', () => {
     const all = await repo().getAll()
     baseUrl.value = all[KEYS.baseUrl] || ENV_API_BASE_URL
     restrictedDeviceMode.value = all[KEYS.restrictedMode] === '1'
-    previousStoreId.value = all[KEYS.previousStoreId] || all[KEYS.storeId] || null
+    const storedStoreId = all[KEYS.storeId] || null
+    const storedPreviousStoreId = all[KEYS.previousStoreId] || null
+    const storeMetadataConflict = !!storedStoreId && !!storedPreviousStoreId && storedStoreId !== storedPreviousStoreId
+    previousStoreId.value = storeMetadataConflict ? null : storedPreviousStoreId || storedStoreId
     previousUserId.value = all[KEYS.previousUserId] || null
 
     const credential = await loadAccountCredential(credentialStorage())
@@ -157,8 +162,12 @@ export const useAccountStore = defineStore('account', () => {
     onboarding.value = token.value && all[KEYS.onboarding]
       ? JSON.parse(all[KEYS.onboarding]) as import('@/services/api/client').OnboardingState
       : null
-    currentStoreId.value = token.value ? all[KEYS.storeId] || null : null
-    storeSelectionRequired.value = !!token.value && all[KEYS.storeSelectionRequired] === '1'
+    currentStoreId.value = token.value && !storeMetadataConflict ? storedStoreId : null
+    storeSelectionRequired.value = !!token.value && (all[KEYS.storeSelectionRequired] === '1' || storeMetadataConflict)
+    if (token.value && storeMetadataConflict) {
+      recoveryReason.value = 'unknown_source'
+      await repo().set(KEYS.recoveryReason, 'unknown_source')
+    }
     if (storeSelectionRequired.value) currentStoreId.value = null
     if (isRecoveryRequired.value) currentStoreId.value = null
     if (!token.value && !previousUserId.value && !savedRecoveryReason && all[KEYS.user]) {
@@ -195,7 +204,7 @@ export const useAccountStore = defineStore('account', () => {
   }
 
   async function applyAuthWithinBarrier(p: AuthPayload): Promise<void> {
-    const sourceStoreId = recoveryReason.value ? previousStoreId.value : currentStoreId.value ?? previousStoreId.value
+    const sourceStoreId = await currentSyncOriginStoreId(getDb())
     const sourceUserId = recoveryReason.value
       ? previousUserId.value
       : user.value?.id != null ? String(user.value.id) : previousUserId.value
@@ -220,6 +229,15 @@ export const useAccountStore = defineStore('account', () => {
     const sourceStoreStillAccessible = !!sourceStoreId
       && sourceUserId === incomingUserId
       && p.stores.some((store) => String(store.id) === sourceStoreId)
+    const sourceOutletRole = p.stores.find((store) => String(store.id) === sourceStoreId)?.role
+    const autoResumeSourceOutlet = shouldResumeSourceOutlet({
+      sourceStoreId,
+      sourceUserId,
+      incomingUserId,
+      sourceOutletAccessible: sourceStoreStillAccessible,
+      sourceOutletRole,
+      hasUnsentLocalChanges,
+    })
     const nextStoreId = hasUnsentLocalChanges && sourceStoreStillAccessible
       ? sourceStoreId
       : requestedStoreId
@@ -270,6 +288,16 @@ export const useAccountStore = defineStore('account', () => {
       // A cashier can only access one assigned outlet. On a device formerly
       // used by another store, remove only a fully-synced local cache.
       if (hasUnsentLocalChanges) throw new Error(UNRESOLVED_OUTBOX_ERROR)
+      if (!mayClearKnownStoreCache({
+        sourceStoreId,
+        targetStoreId: nextStoreId ?? '',
+        hasLocalData,
+        hasSyncedBefore,
+        hasUnresolvedOutbox,
+        hasUnuploadedPaymentEvidence: hasPaymentEvidenceQueue,
+      })) {
+        throw new Error('Perangkat menyimpan data outlet yang belum terverifikasi. Masuk kembali dengan akun dan outlet asal; data lokal tidak dihapus.')
+      }
       if (nextStoreId) await settings.activateStoreScope(sourceStoreId, nextStoreId)
       await resetLocalBusinessData()
       useMediaStore().clear()
@@ -294,10 +322,11 @@ export const useAccountStore = defineStore('account', () => {
         store_phone: null,
       },
     }
-    // Owners must explicitly confirm a destination, even with one store.
-    // Cashier-only accounts have a single assigned store and enter it directly.
-    currentStoreId.value = ownerMustChooseStore ? null : nextStoreId
-    storeSelectionRequired.value = ownerMustChooseStore
+    // Owners normally confirm destination. When their known source outlet has
+    // unresolved changes, resume that same outlet so regular login starts its
+    // sync; choosing a different outlet remains blocked until queue ACKs.
+    currentStoreId.value = autoResumeSourceOutlet ? sourceStoreId : ownerMustChooseStore ? null : nextStoreId
+    storeSelectionRequired.value = ownerMustChooseStore && !autoResumeSourceOutlet
     // Hanya autentikasi Owner yang boleh melepas pembatasan perangkat.
     restrictedDeviceMode.value = !!nextStoreId && nextRole !== 'owner' && nextRole !== 'superadmin'
     await repo().setMany({
@@ -425,15 +454,27 @@ export const useAccountStore = defineStore('account', () => {
    * (ConnectPage menjalankan sync normal dulu). Guard ini tetap melindungi
    * pemanggil lain agar outbox pending/gagal tidak ikut terhapus.
    */
-  async function setCurrentStore(id: string): Promise<boolean> {
+  async function setCurrentStore(id: string, sourceAlreadySynced = false): Promise<boolean> {
     if (blockDuringRecovery()) return false
     if (id === currentStoreId.value) return true
+    if (!sourceAlreadySynced && currentStoreId.value && !(await flushActiveOutlet())) return false
     return SyncEngine.duringOutletTransition(async () => {
       if (!(await canTransitionOutlets())) return false
-      const sourceStoreId = currentStoreId.value
+      const sourceEvidence = await readLocalSyncEvidence()
+      if (!mayClearKnownStoreCache({
+        sourceStoreId: sourceEvidence.sourceStoreId,
+        targetStoreId: id,
+        hasLocalData: await hasLocalBusinessData(),
+        hasSyncedBefore: sourceEvidence.hasSyncedBefore,
+        hasUnresolvedOutbox: sourceEvidence.hasUnresolvedOutbox,
+        hasUnuploadedPaymentEvidence: sourceEvidence.hasUnuploadedPaymentEvidence,
+      })) {
+        error.value = 'Data outlet asal belum terbukti tersinkron lengkap. Outlet asal tetap aktif dan data tidak dihapus; selesaikan pemulihan sebelum pindah outlet.'
+        return false
+      }
       await api.selectStore(id)
       const settings = useSettingsStore()
-      await settings.activateStoreScope(sourceStoreId, id)
+      await settings.activateStoreScope(currentStoreId.value, id)
       const scopeVersion = settings.storeScopeVersion
       await resetAndActivateStore(id)
       try {
@@ -450,7 +491,12 @@ export const useAccountStore = defineStore('account', () => {
 
   /** Confirm destination after login/onboarding; never uploads legacy rows to a new store implicitly. */
   async function selectStore(id: string): Promise<boolean> {
-    if (!storeSelectionRequired.value) return setCurrentStore(id)
+    if (!storeSelectionRequired.value) {
+      if (currentStoreId.value && currentStoreId.value !== String(id)) {
+        if (!(await flushActiveOutlet())) return false
+      }
+      return setCurrentStore(id, true)
+    }
     if (blockDuringRecovery()) return false
     const target = stores.value.find((store) => String(store.id) === String(id))
     if (!target) {
@@ -458,12 +504,42 @@ export const useAccountStore = defineStore('account', () => {
       return false
     }
     error.value = null
+
+    const sourceEvidence = await readLocalSyncEvidence()
+    const sourceStoreId = sourceEvidence.sourceStoreId
+    const sourceUserId = previousUserId.value
+    const incomingUserId = String(user.value?.id ?? '')
+    const ownerFirstAttachment = target.role === 'owner'
+      && isFirstCloudAttachment(sourceStoreId, sourceUserId, incomingUserId)
+    const sameStore = sourceStoreId === String(id)
+    const hasLocalData = await hasLocalBusinessData()
+    if (ownerFirstAttachment && hasLocalData) {
+      error.value = 'Perangkat berisi data lokal yang perlu diimpor secara terverifikasi. Data tetap aman; gunakan Pemulihan data sebelum sinkronisasi biasa.'
+      recoveryReason.value = 'unknown_source'
+      await repo().set(KEYS.recoveryReason, 'unknown_source')
+      return false
+    }
+    const hasUnresolvedLocalChanges = sourceEvidence.hasUnresolvedOutbox
+      || sourceEvidence.hasUnuploadedPaymentEvidence
+    // Restore and flush source before taking the destination transition
+    // barrier. SyncEngine is paused while that barrier is held.
+    if (!sameStore && !ownerFirstAttachment && sourceStoreId
+      && stores.value.some((store) => String(store.id) === sourceStoreId)
+      && (hasUnresolvedLocalChanges || (hasLocalData && sourceUserId === incomingUserId))) {
+      if (!(await selectStore(sourceStoreId))) return false
+      if (!(await flushActiveOutlet(true))) return false
+      return setCurrentStore(String(id), true)
+    }
+
     return SyncEngine.duringOutletTransition(async () => {
-      const sourceStoreId = previousStoreId.value
+      const sourceEvidence = await readLocalSyncEvidence()
+      const sourceStoreId = sourceEvidence.sourceStoreId
       const sourceUserId = previousUserId.value
+      const incomingUserId = String(user.value?.id ?? '')
       const ownerFirstAttachment = target.role === 'owner'
-        && isFirstCloudAttachment(sourceStoreId, sourceUserId, String(user.value?.id ?? ''))
-      const sameSource = sourceStoreId === String(id) && sourceUserId === String(user.value?.id)
+        && isFirstCloudAttachment(sourceStoreId, sourceUserId, incomingUserId)
+      const sameStore = sourceStoreId === String(id)
+      const sameSource = sameStore && sourceUserId === incomingUserId
       const hasLocalData = await hasLocalBusinessData()
       if (ownerFirstAttachment && hasLocalData) {
         error.value = 'Perangkat berisi data lokal yang perlu diimpor secara terverifikasi. Data tetap aman; gunakan Pemulihan data sebelum sinkronisasi biasa.'
@@ -471,16 +547,18 @@ export const useAccountStore = defineStore('account', () => {
         await repo().set(KEYS.recoveryReason, 'unknown_source')
         return false
       }
-      if (!sameSource && !ownerFirstAttachment && !(await canTransitionOutlets())) return false
-      if (!sameSource && !ownerFirstAttachment) {
+
+      if (!sameStore && !ownerFirstAttachment && !(await canTransitionOutlets())) return false
+      if (!sameStore && !ownerFirstAttachment) {
         if (!mayClearKnownStoreCache({
           sourceStoreId,
-          sourceUserId,
           targetStoreId: String(id),
-          incomingUserId: String(user.value?.id ?? ''),
           hasLocalData,
+          hasSyncedBefore: sourceEvidence.hasSyncedBefore,
+          hasUnresolvedOutbox: sourceEvidence.hasUnresolvedOutbox,
+          hasUnuploadedPaymentEvidence: sourceEvidence.hasUnuploadedPaymentEvidence,
         })) {
-          error.value = 'Data lokal bukan cache toko terverifikasi yang aman dibersihkan. Pilih toko asal atau jalankan pemulihan Owner terlebih dahulu.'
+          error.value = 'Data lokal belum terbukti sebagai cache outlet yang sudah tersinkron lengkap. Pilih outlet asal atau jalankan Pemulihan Owner; data tetap tersimpan.'
           return false
         }
         await resetLocalBusinessData()
@@ -539,11 +617,53 @@ export const useAccountStore = defineStore('account', () => {
     return true
   }
 
+  async function flushActiveOutlet(forceSync = false): Promise<boolean> {
+    if (!isAuthenticated.value || !currentStoreId.value || isRecoveryRequired.value) {
+      error.value = 'Pilih akun dan outlet asal sebelum menyinkronkan antrean perangkat ini. Data lokal tidak dihapus.'
+      return false
+    }
+    try {
+      const { useSyncStore } = await import('@/stores/sync')
+      await useSyncStore().flushPending({ forceSync })
+      return true
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : String(e)
+      return false
+    }
+  }
+
+  async function readLocalSyncEvidence(): Promise<{
+    sourceStoreId: string | null
+    hasSyncedBefore: boolean
+    hasUnresolvedOutbox: boolean
+    hasUnuploadedPaymentEvidence: boolean
+  }> {
+    const outbox = new OutboxRepository(getDb())
+    await outbox.recoverMissingDirty(SYNC_ENTITIES)
+    const [unresolvedOutbox, evidenceRows, syncStateRows] = await Promise.all([
+      outbox.countUnresolved(),
+      getDb().query<{ n: number }>("SELECT COUNT(*) AS n FROM payment_evidence_queue WHERE status != 'uploaded'"),
+      getDb().query<{ n: number }>('SELECT COUNT(*) AS n FROM sync_state'),
+    ])
+    return {
+      sourceStoreId: await currentSyncOriginStoreId(getDb()),
+      hasSyncedBefore: (syncStateRows[0]?.n ?? 0) > 0,
+      hasUnresolvedOutbox: unresolvedOutbox > 0,
+      hasUnuploadedPaymentEvidence: (evidenceRows[0]?.n ?? 0) > 0,
+    }
+  }
+
   async function resetAndActivateStore(id: string): Promise<void> {
     await resetLocalBusinessData()
     useMediaStore().clear()
     currentStoreId.value = id
-    await repo().set(KEYS.storeId, id)
+    previousStoreId.value = id
+    previousUserId.value = user.value?.id != null ? String(user.value.id) : null
+    await repo().setMany({
+      [KEYS.storeId]: id,
+      [KEYS.previousStoreId]: id,
+      [KEYS.previousUserId]: previousUserId.value ?? '',
+    })
   }
 
   async function persistStores(): Promise<void> {
@@ -630,6 +750,7 @@ export const useAccountStore = defineStore('account', () => {
   /** Buat outlet baru → minta Owner memilih toko secara eksplisit setelah dibuat. */
   async function createStore(name: string, address = '', phone = ''): Promise<boolean> {
     if (blockDuringRecovery()) return false
+    if (currentStoreId.value && !(await flushActiveOutlet())) return false
     status.value = 'loading'
     error.value = null
     try {

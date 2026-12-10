@@ -221,7 +221,7 @@ melebihi 24 karakter.
 
 **ChangeEnvelope** (satu baris outbox FE):
 ```ts
-{ id, entity, entityId, op, payload, createdAt }
+{ id, entity, entityId, sourceStoreId, op, payload, createdAt }
 ```
 - `id` — **UUID baris outbox** (BUKAN id entity). Dipakai server buat ack/reject.
 - `entity` — nama tabel (lihat allowlist §3.3).
@@ -231,6 +231,22 @@ melebihi 24 karakter.
   - `insert`/`update` → **full row** (semua kolom entity + kolom sync).
   - `delete` → `{ "id": "<uuid>", "deleted_at": <epoch ms> }` saja.
 - `createdAt` — epoch ms saat outbox ditulis.
+- `sourceStoreId` — outlet integer tempat outbox dibuat. Wajib di setiap envelope.
+  Server menolak batch dengan HTTP 409 jika ada nilai yang tidak sama dengan
+  outlet aktif (`X-Store-Id`), dan menolak envelope tanpa field sebelum perubahan
+  diterapkan. APK lama harus diperbarui sebelum dapat mengirim antrean. Jangan isi
+  dari outlet aktif saat push: gunakan provenance yang disimpan sejak transaksi
+  dibuat.
+- `sourceStoreId` adalah metadata konsistensi dari client, bukan bukti autentikasi
+  atau otorisasi. Akses tetap ditentukan token, keanggotaan outlet, permission,
+  dan `X-Store-Id` server.
+
+Antrean tanpa `sourceStoreId` mendapat HTTP 426 dengan
+`code: sync_client_upgrade_required`; server tidak menerima maupun meng-ack baris
+tersebut. APK **0.3.38+** wajib sebelum endpoint diberlakukan. Rollout: rilis dan
+sebarkan APK 0.3.38+ terlebih dahulu, lalu deploy backend yang mewajibkan field.
+Jika APK lama tetap digunakan setelah backend deploy, ia menerima instruksi update;
+antrean lokal tidak dihapus dan dapat dikirim setelah upgrade.
 
 ### `POST /sync/push` — Kirim perubahan lokal ke server
 
@@ -254,7 +270,8 @@ memproses sesi, penjualan, item final, dan buku kas sebelum petunjuk stok lama.
         "active": 1, "created_at": 1722762000000, "updated_at": 1722762000000,
         "deleted_at": null, "dirty": 1, "sync_version": 0, "remote_id": null
       },
-      "createdAt": 1722762000000
+      "createdAt": 1722762000000,
+      "sourceStoreId": 14
     }
   ]
 }

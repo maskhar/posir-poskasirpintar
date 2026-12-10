@@ -66,6 +66,15 @@ export const useSalesStore = defineStore('sales', () => {
     loading.value = false
   }
 
+  function syncCommittedChanges(): void {
+    const account = useAccountStore()
+    if (!account.isAuthenticated || !account.currentStoreId || account.isRecoveryRequired) return
+    const sync = useSyncStore()
+    void sync.refreshPending()
+      .then(() => sync.syncNow())
+      .catch(() => sync.syncNow().catch(() => {}))
+  }
+
   async function setRange(r: DateRange) {
     range.value = r
     await load()
@@ -82,12 +91,14 @@ export const useSalesStore = defineStore('sales', () => {
   async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
     const res = await checkoutService().checkout(input)
     await load()
+    syncCommittedChanges()
     return res
   }
 
   async function hold(input: HoldOpenBillInput): Promise<CheckoutResult> {
     const res = await checkoutService().hold(input)
     await load()
+    syncCommittedChanges()
     return res
   }
 
@@ -98,17 +109,20 @@ export const useSalesStore = defineStore('sales', () => {
   async function rehold(input: ReholdOpenBillInput): Promise<CheckoutResult> {
     const res = await checkoutService().rehold(input)
     await load()
+    syncCommittedChanges()
     return res
   }
 
   async function discard(input: OpenBillAccessInput): Promise<void> {
     await checkoutService().discard(input)
     await load()
+    syncCommittedChanges()
   }
 
   async function completeOpenBill(input: CompleteOpenBillInput): Promise<CheckoutResult> {
     const res = await checkoutService().completeOpenBill(input)
     await load()
+    syncCommittedChanges()
     return res
   }
 

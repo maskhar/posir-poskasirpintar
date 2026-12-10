@@ -3,6 +3,18 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/) & [SemVer](https://semver.org/).
 Tiap phase = satu rilis minor.
 
+## [0.3.38]
+
+### Fixed — Sinkronisasi otomatis dan aman saat berpindah akun/outlet
+- Sinkronisasi otomatis setelah checkout, saat koneksi pulih, ketika aplikasi kembali aktif, dan berkala selama aplikasi berjalan.
+- Antrean lama dimigrasikan dengan ID outlet asal hanya jika metadata perangkat konsisten; asal yang tidak diketahui/bertentangan ditahan tanpa menghapus transaksi.
+- Logout mencoba mengirim antrean outlet aktif sebelum melepas sesi; jika masih gagal, sesi dan data lokal dipertahankan.
+- Login ulang Owner dengan antrean yang diketahui otomatis membuka outlet asal agar sinkronisasi berlanjut sebelum pindah outlet.
+- Cache outlet hanya dibersihkan setelah outlet asal diketahui, pernah tersinkron, dan antrean transaksi serta bukti pembayaran kosong; asal metadata yang bertentangan dikarantina.
+- Perpindahan dari layar pilih outlet mencoba sinkronisasi outlet asal terlebih dahulu. Antrean tidak pernah dialihkan ke outlet tujuan.
+- Backend menerima sinkronisasi incremental hanya dengan `sourceStoreId`; APK lama perlu diperbarui ke 0.3.38+ sebelum backend menerapkan kontrak wajib ini.
+- Build debug target: `versionName=0.3.38`, `versionCode=338`; bukan APK rilis bertanda tangan produksi.
+
 ## [0.3.37]
 
 ### Fixed — Rincian laporan di fallback perangkat

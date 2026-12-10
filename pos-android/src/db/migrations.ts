@@ -352,6 +352,33 @@ const migrations: Migration[] = [
       await db.execute('ALTER TABLE sales ADD COLUMN payment_allocations TEXT;')
     },
   },
+  {
+    version: 13,
+    name: 'outbox-source-store-binding',
+    up: async (db) => {
+      await db.execute('ALTER TABLE outbox ADD COLUMN source_store_id TEXT;')
+
+      // Existing versions kept one local database and recorded only the last
+      // active/previous outlet. Bind legacy queue to that known origin; if no
+      // origin exists, leave NULL so the sync engine fails closed for recovery.
+      const rows = await db.query<{ key: string; value: string | null }>(
+        "SELECT key, value FROM settings WHERE key IN ('account_store_id', 'account_previous_store_id')",
+      )
+      const values = new Map(rows.map((row) => [row.key, row.value?.trim() ?? '']))
+      const knownOrigins = new Set(
+        [values.get('account_store_id'), values.get('account_previous_store_id')]
+          .filter((value): value is string => !!value),
+      )
+      if (knownOrigins.size === 1) {
+        const [sourceStoreId] = knownOrigins
+        await db.run(
+          'UPDATE outbox SET source_store_id = ? WHERE source_store_id IS NULL',
+          [sourceStoreId!],
+        )
+      }
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_outbox_source_status ON outbox(source_store_id, status, created_at);')
+    },
+  },
 ]
 
 /** Jalanin migrasi yang belum di-apply, berurutan, tiap satu dalam transaksi. */

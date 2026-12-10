@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ArrowRight, Building2, Loader2, LogOut, RefreshCcw, ShieldAlert } from 'lucide-vue-next'
 import { useAccountStore } from '@/stores/account'
 import { useSyncStore } from '@/stores/sync'
+import { SyncEngine } from '@/services/sync/SyncEngine'
 import { describeStoreSelectionError } from '@/services/auth/storeSelectionError'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -31,6 +32,7 @@ async function refresh() {
 async function choose(id: string | number) {
   if (selecting.value) return
   actionError.value = null
+  account.error = null
   selecting.value = String(id)
   try {
     if (!(await account.selectStore(String(id)))) {
@@ -52,9 +54,46 @@ async function choose(id: string | number) {
 }
 
 async function leave() {
-  await sync.stop()
-  await account.logout()
-  await router.replace('/connect')
+  if (selecting.value) return
+  actionError.value = ''
+  selecting.value = 'logout'
+  try {
+    await sync.refreshPending()
+    const hasUnsentChanges = sync.pending > 0 || sync.failedCount > 0 || sync.evidencePending > 0
+    if (account.isRecoveryRequired && hasUnsentChanges) {
+      account.error = 'Data lokal perlu akun dan outlet asal. Sesi tidak dikeluarkan; masuk kembali dengan akun asal untuk melanjutkan pemulihan.'
+      await router.replace('/connect')
+      return
+    }
+    // Owner session may have a previous outlet selected only in metadata.
+    // Re-enter that source before flushing, never sync its queue under a new
+    // account or destination outlet.
+    if (!account.isRecoveryRequired && !account.currentStoreId
+      && account.previousStoreId
+      && account.previousUserId === String(account.user?.id ?? '')
+      && account.stores.some((store) => String(store.id) === account.previousStoreId)) {
+      if (!(await account.selectStore(account.previousStoreId))) {
+        actionError.value = account.error ?? 'Outlet asal belum dapat dibuka; data tetap tersimpan.'
+        return
+      }
+    }
+    if (account.currentStoreId && !account.isRecoveryRequired) {
+      await sync.flushBeforeLogout()
+    }
+    if (!account.currentStoreId && hasUnsentChanges) {
+      actionError.value = 'Antrean belum dapat dipasangkan ke outlet asal. Sesi dan data tetap tersimpan; pilih akun/outlet asal dahulu.'
+      return
+    }
+    await SyncEngine.duringOutletTransition(async () => {
+      await sync.stop()
+      await account.logout()
+    })
+    await router.replace('/connect')
+  } catch (error) {
+    actionError.value = error instanceof Error ? error.message : 'Belum dapat keluar dengan aman. Data tetap tersimpan.'
+  } finally {
+    selecting.value = null
+  }
 }
 </script>
 
@@ -82,7 +121,7 @@ async function leave() {
         </div>
       </div>
       <div v-if="account.previousStoreId" class="rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm leading-relaxed text-foreground" role="status">
-        Data terakhir pada perangkat berasal dari toko ID {{ account.previousStoreId }}. Jika ada transaksi belum terkirim, pilih toko asal dahulu. Perpindahan toko lain akan ditahan sampai data aman.
+        Data lokal terakhir berasal dari outlet ID {{ account.previousStoreId }}. Jika Anda memilih outlet lain, aplikasi akan mencoba menyinkronkan outlet asal lebih dahulu. Perpindahan hanya dilanjutkan setelah antrean transaksi dan bukti pembayaran aman; jika belum selesai, data tetap tersimpan.
       </div>
 
       <div class="flex items-center justify-between gap-3">
@@ -105,7 +144,7 @@ async function leave() {
             <Button class="min-h-12 w-full gap-2" :disabled="!!selecting || refreshing" :aria-busy="selecting === String(store.id)" @click="choose(store.id)">
               <Loader2 v-if="selecting === String(store.id)" class="size-4 animate-spin" aria-hidden="true" />
               <ArrowRight v-else class="size-4" aria-hidden="true" />
-              {{ selecting === String(store.id) ? 'Membuka toko…' : 'Buka toko ini' }}
+              {{ selecting === String(store.id) ? (String(store.id) === account.previousStoreId ? 'Membuka outlet asal…' : 'Menyinkronkan & membuka…') : 'Buka toko ini' }}
             </Button>
           </CardContent>
         </Card>

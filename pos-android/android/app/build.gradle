@@ -8,7 +8,7 @@ android {
     // Dihitung di variabel dulu supaya tak kena ambiguitas parser Groovy
     // (`versionCode (...)` bakal dibaca sebagai pemanggilan method).
     def packageVersion = new groovy.json.JsonSlurper().parse(file('../../package.json')).version.toString()
-    def appVersionCode = (project.findProperty('appVersionCode') ?: '337').toString().toInteger()
+    def appVersionCode = (project.findProperty('appVersionCode') ?: '338').toString().toInteger()
     def appVersionName = (project.findProperty('appVersionName') ?: packageVersion).toString()
 
     defaultConfig {

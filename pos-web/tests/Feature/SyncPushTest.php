@@ -88,6 +88,66 @@ it('applies an insert and scopes it to the active store', function () {
     ]);
 });
 
+it('accepts a push when the source outlet matches the active outlet', function () {
+    $this->postJson('/api/v1/sync/push', [
+        'changes' => [array_merge(envelope('products', 'insert', productPayload(['id' => 'prod-source-match'])), [
+            'sourceStoreId' => $this->store->id,
+        ])],
+    ])->assertOk()->assertJsonPath('rejected', []);
+
+    $this->assertDatabaseHas('products', [
+        'id' => 'prod-source-match',
+        'store_id' => $this->store->id,
+    ]);
+});
+
+it('rejects untagged legacy queues without applying or acknowledging them', function () {
+    $change = envelope('products', 'insert', productPayload(['id' => 'prod-untagged']));
+    unset($change['sourceStoreId']);
+
+    $this->postJson('/api/v1/sync/push', ['changes' => [$change]])
+        ->assertStatus(426)
+        ->assertJsonValidationErrors('changes.0.sourceStoreId')
+        ->assertJsonPath('code', 'sync_client_upgrade_required')
+        ->assertJsonPath('message', 'Perbarui aplikasi POSIR ke versi 0.3.38 atau lebih baru untuk menyinkronkan secara aman. Antrean lokal tetap tersimpan dan tidak diterima server.');
+
+    $this->assertDatabaseMissing('products', ['id' => 'prod-untagged']);
+});
+
+it('rejects a push from a different source outlet before applying any changes', function () {
+    $otherStore = Store::factory()->create();
+
+    $this->postJson('/api/v1/sync/push', [
+        'changes' => [
+            array_merge(envelope('products', 'insert', productPayload(['id' => 'prod-source-mismatch-before'])), [
+                'sourceStoreId' => $this->store->id,
+            ]),
+            array_merge(envelope('products', 'insert', productPayload(['id' => 'prod-source-mismatch'])), [
+                'sourceStoreId' => $otherStore->id,
+            ]),
+        ],
+    ], ['X-Store-Id' => (string) $this->store->id])
+        ->assertStatus(409)
+        ->assertJsonPath('message', 'Antrean transaksi berasal dari outlet lain. Pilih outlet asal untuk menyelesaikan sinkronisasi.');
+
+    $this->assertDatabaseMissing('products', ['id' => 'prod-source-mismatch']);
+    $this->assertDatabaseMissing('products', ['id' => 'prod-source-mismatch-before']);
+    $this->assertDatabaseMissing('products', ['id' => 'prod-source-mismatch', 'store_id' => $otherStore->id]);
+});
+
+it('keeps push tenant isolation when an owner requests a non-member outlet', function () {
+    $otherStore = Store::factory()->create();
+
+    $this->postJson('/api/v1/sync/push', [
+        'changes' => [array_merge(envelope('products', 'insert', productPayload([
+            'id' => 'prod-foreign-store',
+            'store_id' => $otherStore->id,
+        ])), ['sourceStoreId' => $otherStore->id])],
+    ], ['X-Store-Id' => (string) $otherStore->id])->assertForbidden();
+
+    $this->assertDatabaseMissing('products', ['id' => 'prod-foreign-store']);
+});
+
 it('rejects a stale update but applies a newer one (LWW)', function () {
     $this->postJson('/api/v1/sync/push', [
         'changes' => [envelope('products', 'insert', productPayload(['updated_at' => ms(100)]))],

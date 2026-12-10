@@ -96,6 +96,7 @@ export async function buildLegacySnapshot(input: {
           id: '',
           entity,
           entityId: row.id,
+          ...(input.sourceStoreId ? { sourceStoreId: input.sourceStoreId } : {}),
           op: 'insert',
           // `dirty` is local queue state and changes after each ACK; normalize
           // it so a resumed import uses the identical payload/hash.

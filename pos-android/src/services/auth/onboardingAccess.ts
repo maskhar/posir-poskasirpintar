@@ -66,18 +66,37 @@ export function isFirstCloudAttachment(
   return sourceStoreId === null && (sourceUserId === null || sourceUserId === incomingUserId)
 }
 
-/** A known, fully-synced cache may be cleared only after an explicit switch by its same account. */
+/** A cache may be cleared on outlet change only after its known source was synced and all queues are clean. */
 export function mayClearKnownStoreCache(input: {
   sourceStoreId: string | null
-  sourceUserId: string | null
   targetStoreId: string
-  incomingUserId: string
   hasLocalData: boolean
+  hasSyncedBefore: boolean
+  hasUnresolvedOutbox: boolean
+  hasUnuploadedPaymentEvidence: boolean
 }): boolean {
   if (!input.hasLocalData) return true
   return input.sourceStoreId !== null
     && input.sourceStoreId !== input.targetStoreId
+    && input.hasSyncedBefore
+    && !input.hasUnresolvedOutbox
+    && !input.hasUnuploadedPaymentEvidence
+}
+
+/** Resume only a known source outlet for the same Owner; never choose a new tenant implicitly. */
+export function shouldResumeSourceOutlet(input: {
+  sourceStoreId: string | null
+  sourceUserId: string | null
+  incomingUserId: string
+  sourceOutletAccessible: boolean
+  sourceOutletRole: string | undefined
+  hasUnsentLocalChanges: boolean
+}): boolean {
+  return input.hasUnsentLocalChanges
+    && input.sourceStoreId !== null
     && input.sourceUserId === input.incomingUserId
+    && input.sourceOutletAccessible
+    && input.sourceOutletRole === 'owner'
 }
 
 export type AccountRecoveryReason = 'different_account' | 'store_unavailable' | 'owner_required' | 'unknown_source' | 'incomplete_transition'
@@ -111,6 +130,14 @@ export function classifyAccountRecovery(input: {
   }
   if (sourceStoreId && sourceUserId && sourceUserId !== nextUserId && hasUnsent) {
     return 'different_account'
+  }
+  // Cashier-only accounts enter their single assigned outlet automatically,
+  // so they cannot first select/flush a known source outlet. Quarantine an
+  // unverified local cache instead of deleting it during implicit auth switch.
+  if (sourceStoreId && sourceStoreId !== nextStoreId
+    && nextRole !== 'owner' && nextRole !== 'superadmin'
+    && hasLocalData && !hasSyncedBefore) {
+    return 'unknown_source'
   }
   if (sourceStoreId && !nextStoreId && (hasLocalData || hasUnsent)) return 'store_unavailable'
   // Untethered POS catalog and sales may only be attached by its first Owner.

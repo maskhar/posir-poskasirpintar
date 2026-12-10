@@ -2,6 +2,7 @@ import type { Db, OutboxOp, SyncEntity } from './types'
 import { persist } from './sqlite'
 import { nowMs } from '@/lib/datetime'
 import { uuid } from '@/lib/uuid'
+import { currentSyncOriginStoreId } from './syncOrigin'
 
 /** Field sync default yang diisi otomatis saat create. */
 function syncDefaults(t: number) {
@@ -39,10 +40,11 @@ export abstract class BaseRepository<T extends SyncEntity> {
     entityId: string,
     payload: unknown,
   ): Promise<void> {
+    const sourceStoreId = await currentSyncOriginStoreId(tx)
     await tx.run(
-      `INSERT INTO outbox (id, entity, entity_id, op, payload, created_at, attempts, status)
-       VALUES (?, ?, ?, ?, ?, ?, 0, 'pending')`,
-      [uuid(), this.table, entityId, op, JSON.stringify(payload), nowMs()],
+      `INSERT INTO outbox (id, entity, entity_id, op, payload, source_store_id, created_at, attempts, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'pending')`,
+      [uuid(), this.table, entityId, op, JSON.stringify(payload), sourceStoreId, nowMs()],
     )
   }
 

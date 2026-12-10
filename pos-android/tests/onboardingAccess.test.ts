@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cashierAllowedPath, isFirstCloudAttachment, mayClearKnownStoreCache, onboardingRedirect, shouldRedirectToLocalLock, unlinkedAccountSwitchHasForeignData } from '../src/services/auth/onboardingAccess.ts'
+import { cashierAllowedPath, classifyAccountRecovery, isFirstCloudAttachment, mayClearKnownStoreCache, onboardingRedirect, shouldRedirectToLocalLock, shouldResumeSourceOutlet, unlinkedAccountSwitchHasForeignData } from '../src/services/auth/onboardingAccess.ts'
 
 const base = { path: '/pos', authenticated: false, pending: false, restrictedDeviceMode: false, online: true }
 
@@ -62,10 +62,60 @@ test('first account can preserve local data, but another pending owner cannot cl
   assert.equal(unlinkedAccountSwitchHasForeignData(null, 'owner-a', 'owner-b', false), false)
 })
 
-test('new outlet switch clears only a known same-account cache after sync guards pass', () => {
-  assert.equal(mayClearKnownStoreCache({ sourceStoreId: '5', sourceUserId: 'owner-a', targetStoreId: '7', incomingUserId: 'owner-a', hasLocalData: true }), true)
-  assert.equal(mayClearKnownStoreCache({ sourceStoreId: '5', sourceUserId: 'owner-a', targetStoreId: '5', incomingUserId: 'owner-a', hasLocalData: true }), false)
-  assert.equal(mayClearKnownStoreCache({ sourceStoreId: null, sourceUserId: 'owner-a', targetStoreId: '7', incomingUserId: 'owner-a', hasLocalData: true }), false)
-  assert.equal(mayClearKnownStoreCache({ sourceStoreId: '5', sourceUserId: 'owner-a', targetStoreId: '7', incomingUserId: 'owner-b', hasLocalData: true }), false)
-  assert.equal(mayClearKnownStoreCache({ sourceStoreId: null, sourceUserId: null, targetStoreId: '7', incomingUserId: 'owner-a', hasLocalData: false }), true)
+test('new outlet switch clears only a known previously-synced cache after queue guards pass', () => {
+  const verifiedCleanCache = {
+    sourceStoreId: '5', targetStoreId: '7', hasLocalData: true,
+    hasSyncedBefore: true, hasUnresolvedOutbox: false, hasUnuploadedPaymentEvidence: false,
+  }
+  assert.equal(mayClearKnownStoreCache(verifiedCleanCache), true)
+  assert.equal(mayClearKnownStoreCache({ ...verifiedCleanCache, sourceStoreId: '7' }), false)
+  assert.equal(mayClearKnownStoreCache({ ...verifiedCleanCache, sourceStoreId: null }), false)
+  assert.equal(mayClearKnownStoreCache({ ...verifiedCleanCache, hasSyncedBefore: false }), false)
+  assert.equal(mayClearKnownStoreCache({ ...verifiedCleanCache, hasUnresolvedOutbox: true }), false)
+  assert.equal(mayClearKnownStoreCache({ ...verifiedCleanCache, hasUnuploadedPaymentEvidence: true }), false)
+  assert.equal(mayClearKnownStoreCache({
+    ...verifiedCleanCache,
+    hasLocalData: false,
+    hasSyncedBefore: false,
+  }), true)
+})
+
+test('same Owner resumes only the known source outlet when local changes remain', () => {
+  const source = {
+    sourceStoreId: '14', sourceUserId: 'owner-a', incomingUserId: 'owner-a',
+    sourceOutletAccessible: true, sourceOutletRole: 'owner', hasUnsentLocalChanges: true,
+  }
+  assert.equal(shouldResumeSourceOutlet(source), true)
+  assert.equal(shouldResumeSourceOutlet({ ...source, incomingUserId: 'owner-b' }), false)
+  assert.equal(shouldResumeSourceOutlet({ ...source, sourceOutletAccessible: false }), false)
+  assert.equal(shouldResumeSourceOutlet({ ...source, hasUnsentLocalChanges: false }), false)
+  assert.equal(shouldResumeSourceOutlet({ ...source, sourceOutletRole: 'cashier' }), false)
+})
+
+test('cashier account cannot silently reset unverified local data from another outlet', () => {
+  assert.equal(classifyAccountRecovery({
+    sourceStoreId: 'store-1',
+    sourceUserId: 'cashier-old',
+    nextStoreId: 'store-2',
+    nextUserId: 'cashier-new',
+    nextRole: 'cashier',
+    restrictedDeviceMode: true,
+    hasLocalData: true,
+    hasUnresolvedOutbox: false,
+    hasPaymentEvidenceQueue: false,
+    hasSyncedBefore: false,
+  }), 'unknown_source')
+
+  assert.equal(classifyAccountRecovery({
+    sourceStoreId: 'store-1',
+    sourceUserId: 'cashier-old',
+    nextStoreId: 'store-2',
+    nextUserId: 'cashier-new',
+    nextRole: 'cashier',
+    restrictedDeviceMode: true,
+    hasLocalData: true,
+    hasUnresolvedOutbox: false,
+    hasPaymentEvidenceQueue: false,
+    hasSyncedBefore: true,
+  }), null)
 })

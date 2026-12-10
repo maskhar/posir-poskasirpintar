@@ -190,6 +190,8 @@ export interface OutboxRow {
   entity_id: string
   op: OutboxOp
   payload: string // JSON
+  /** Outlet yang memiliki perubahan ketika baris dibuat; null berarti asal belum terverifikasi. */
+  source_store_id: string | null
   created_at: number
   attempts: number
   last_error: string | null
