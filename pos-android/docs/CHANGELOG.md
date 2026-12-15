@@ -3,6 +3,14 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/) & [SemVer](https://semver.org/).
 Tiap phase = satu rilis minor.
 
+## [0.3.39]
+
+### Added — Validasi dan identitas sesi buka kasir
+- Modal awal menerima nominal rupiah bulat nonnegatif; nominal kosong dihitung Rp0 dan perlu konfirmasi sebelum sesi dibuat.
+- Owner wajib mencatat nama kasir yang sedang bertugas saat membuka sesi.
+- Akun Kasir memakai nama akun login secara otomatis; backend menetapkan identitas ini dari akun terautentikasi.
+- Build debug target: `versionName=0.3.39`, `versionCode=339`; bukan APK rilis bertanda tangan produksi.
+
 ## [0.3.38]
 
 ### Fixed — Sinkronisasi otomatis dan aman saat berpindah akun/outlet

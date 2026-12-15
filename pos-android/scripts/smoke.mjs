@@ -327,8 +327,25 @@ try {
   // 6c-bis) Buka kasir — modal awal 100000, sesi 'open' tersimpan.
   await page.goto(BASE + '/cashier', { waitUntil: 'networkidle' })
   await page.getByText('Buka Kasir').first().waitFor({ timeout: 8000 })
+  const cashierOnDuty = () => page.locator('#cashier-on-duty')
+  const ownerNamePromptVisible = async () => cashierOnDuty().isVisible().catch(() => false)
+  // Modal awal kosong diperlakukan sebagai Rp0 dan harus dikonfirmasi dulu.
+  await page.getByRole('button', { name: /^Buka Kasir$/ }).click()
+  if (await ownerNamePromptVisible()) {
+    await page.getByText(/Modal awal Rp0/).waitFor({ timeout: 8000 })
+    await cashierOnDuty().fill('Kasir Smoke Test')
+    await page.getByRole('button', { name: 'Batal' }).click()
+  } else {
+    await page.getByText('Modal awal tercatat Rp0').waitFor({ timeout: 8000 })
+    await page.getByRole('button', { name: 'Periksa kembali' }).click()
+  }
+  if (await page.getByText('Kasir Terbuka').count()) throw new Error('Sesi Rp0 terbuka tanpa konfirmasi')
   await page.locator('input[inputmode="numeric"]').first().fill('100000')
   await page.getByRole('button', { name: /^Buka Kasir$/ }).click()
+  if (await ownerNamePromptVisible()) {
+    await cashierOnDuty().fill('Kasir Smoke Test')
+    await page.getByRole('button', { name: 'Konfirmasi & buka kasir' }).click()
+  }
   await page.getByText('Kasir Terbuka').waitFor({ timeout: 8000 })
   const sess = await q(
     "SELECT id,status,opening_cash FROM cashier_sessions WHERE deleted_at IS NULL ORDER BY opened_at DESC LIMIT 1",

@@ -115,6 +115,11 @@ class PushChanges
 
                         $this->authorizeCashierMutation($envelope, $originDevice, $openSalesAtStart, $batchSaleStates);
                     }
+                    if (($envelope['entity'] ?? '') === 'cashier_sessions'
+                        && ($envelope['op'] ?? '') === 'insert'
+                        && ! $this->cashierSessionOpeningValid($envelope['payload'] ?? [])) {
+                        throw new SyncRejection(RejectReason::InvalidPayload);
+                    }
                     if (($envelope['entity'] ?? '') === 'cashflow_entries'
                         && ! (Auth::user()?->can('cashflow.manage') ?? false)) {
                         if (! $this->isSaleCashflowEnvelope($envelope, $originDevice)) {
@@ -126,7 +131,7 @@ class PushChanges
                         && ! (Auth::user()?->can('catalog.manage') ?? false)) {
                         throw new SyncRejection(RejectReason::ForbiddenEntity);
                     }
-                    $this->apply->handle($envelope, $originDevice);
+                    $this->apply->handle($this->sessionAttributionEnvelope($envelope), $originDevice);
                     $this->recordAcceptedEnvelope($id, $hash);
                 });
                 $acked[] = $id;
@@ -448,8 +453,74 @@ class PushChanges
             && $session->status === 'open'
             && ($payload['status'] ?? null) === 'closed'
             && ($payload['opened_at'] ?? null) === (int) $session->opened_at
-            && ($payload['opening_cash'] ?? null) === (int) $session->opening_cash
-            && ($payload['opened_by'] ?? null) === $session->opened_by;
+            && ($payload['opening_cash'] ?? null) === (int) $session->opening_cash;
+    }
+
+    /**
+     * Opening policy is validated at the server boundary for both Owner and
+     * Kasir. UI confirms zero locally before creating the session. Kasir
+     * identity is derived server-side; Owner must assign a named cashier.
+     */
+    private function cashierSessionOpeningValid(array $payload): bool
+    {
+        $openingCash = $payload['opening_cash'] ?? null;
+        if (! is_int($openingCash) || $openingCash < 0) {
+            return false;
+        }
+
+        $storeId = StoreContext::id() ?? Auth::user()?->current_store_id;
+        $membershipRole = $storeId === null ? null : DB::table('store_user')
+            ->where('store_id', $storeId)
+            ->where('user_id', Auth::id())
+            ->value('role');
+        $isOwner = $membershipRole === 'owner';
+
+        if (! $isOwner) {
+            return true;
+        }
+
+        $cashierName = $payload['opened_by'] ?? null;
+        if ($cashierName === null) {
+            // APK 0.3.38 and older may already have Owner session rows queued
+            // with a null attribution. Preserve those outbox entries; new UI
+            // requires an explicit cashier name before local session creation.
+            return true;
+        }
+
+        return is_string($cashierName)
+            && trim($cashierName) !== ''
+            && mb_strlen(trim($cashierName)) <= 160;
+    }
+
+    /** Prevent client-supplied attribution from changing cashier identity. */
+    private function sessionAttributionEnvelope(array $envelope): array
+    {
+        if (($envelope['entity'] ?? null) !== 'cashier_sessions'
+            || ! is_array($envelope['payload'] ?? null)) {
+            return $envelope;
+        }
+
+        $payload = $envelope['payload'];
+        $existing = is_string($payload['id'] ?? null)
+            ? CashierSession::query()->find($payload['id'])
+            : null;
+
+        if ($existing !== null) {
+            $payload['opened_by'] = $existing->opened_by;
+        } else {
+            $storeId = StoreContext::id() ?? Auth::user()?->current_store_id;
+            $membershipRole = $storeId === null ? null : DB::table('store_user')
+                ->where('store_id', $storeId)
+                ->where('user_id', Auth::id())
+                ->value('role');
+            if ($membershipRole !== 'owner') {
+                $payload['opened_by'] = Auth::user()?->name;
+            }
+        }
+
+        $envelope['payload'] = $payload;
+
+        return $envelope;
     }
 
     private function cashierSessionReferenceAllowed(mixed $sessionId, string $device): bool

@@ -5,7 +5,6 @@ import { storeToRefs } from 'pinia'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import BottomSheet from '@/components/common/BottomSheet.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
-import MoneyInput from '@/components/common/MoneyInput.vue'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -37,9 +36,13 @@ const printerSettings = usePrinterStore()
 const { current, recent, summary, isOpen, reportComplete, reportWarning, reportLoading } = storeToRefs(cashier)
 
 // Form buka
-const openingCash = ref(0)
+const openingCashText = ref('')
+const cashierName = ref('')
 const openNote = ref('')
 const opening = ref(false)
+const showOwnerOpeningConfirmation = ref(false)
+const showZeroOpeningConfirmation = ref(false)
+const openError = ref('')
 
 // Form tutup
 const showClose = ref(false)
@@ -65,21 +68,67 @@ const difference = computed(() =>
 )
 const mixedTenderPresent = computed(() => summary.value?.allocationUnknown ?? false)
 const needsIncompleteAcknowledgement = computed(() => !reportComplete.value || mixedTenderPresent.value)
+const isOwnerOpening = computed(() => account.isAuthenticated && account.currentStore?.role === 'owner')
+const openingCashValue = computed(() => {
+  const raw = openingCashText.value.trim()
+  if (!raw) return 0
+  if (!/^\d+$/.test(raw)) return Number.NaN
+  const amount = Number(raw)
+  return Number.isSafeInteger(amount) ? amount : Number.NaN
+})
+const openingCashValid = computed(() => Number.isSafeInteger(openingCashValue.value) && openingCashValue.value >= 0)
+const openingFormValid = computed(() => openingCashValid.value)
 
 onMounted(async () => {
   await cashier.load()
   await cashier.loadRecent()
 })
 
-async function openSession() {
+async function persistOpenSession(openedBy: string | null) {
   opening.value = true
+  openError.value = ''
   try {
-    await cashier.open(openingCash.value, openNote.value.trim() || undefined, account.user?.name ?? null)
-    openingCash.value = 0
+    await cashier.open(openingCashValue.value, openNote.value.trim() || undefined, openedBy)
+    showOwnerOpeningConfirmation.value = false
+    showZeroOpeningConfirmation.value = false
+    openingCashText.value = ''
+    cashierName.value = ''
     openNote.value = ''
+  } catch (error) {
+    openError.value = error instanceof Error ? error.message : 'Sesi kasir gagal dibuka.'
   } finally {
     opening.value = false
   }
+}
+
+async function confirmOwnerOpening() {
+  const assignedCashier = cashierName.value.trim()
+  if (!assignedCashier) {
+    openError.value = 'Masukkan nama kasir yang sedang bertugas.'
+    return
+  }
+  await persistOpenSession(assignedCashier)
+}
+
+async function confirmZeroOpening() {
+  await persistOpenSession(account.user?.name ?? null)
+}
+
+function openSession() {
+  if (!openingFormValid.value) {
+    openError.value = 'Masukkan modal awal berupa angka rupiah bulat yang valid.'
+    return
+  }
+  openError.value = ''
+  if (isOwnerOpening.value) {
+    showOwnerOpeningConfirmation.value = true
+    return
+  }
+  if (openingCashValue.value === 0) {
+    showZeroOpeningConfirmation.value = true
+    return
+  }
+  return persistOpenSession(account.user?.name ?? null)
 }
 
 async function startClose() {
@@ -365,14 +414,30 @@ async function exportHistoryPdf() {
 
             <div class="space-y-1.5">
               <Label for="opening-cash">Modal awal (uang di laci)</Label>
-              <MoneyInput id="opening-cash" v-model="openingCash" class="h-11 text-base font-semibold" />
+              <div class="relative">
+                <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">Rp</span>
+                <input id="opening-cash" v-model="openingCashText" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-describedby="opening-cash-help" :aria-invalid="!openingCashValid" placeholder="0" class="flex h-11 w-full rounded-md border border-input bg-background py-2 pl-9 pr-3 text-base font-semibold text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1" />
+              </div>
+              <p id="opening-cash-help" class="text-xs text-muted-foreground">Isi nominal rupiah bulat yang tersedia di laci. Kosong dihitung Rp0 dan akan meminta konfirmasi.</p>
+              <p v-if="!openingCashValid" role="alert" class="text-xs text-destructive">Masukkan nominal rupiah bulat yang valid.</p>
+            </div>
+            <div v-if="isOwnerOpening" class="rounded-xl bg-muted/50 p-3">
+              <p class="text-xs text-muted-foreground">Identitas kasir</p>
+              <p class="mt-0.5 text-sm">Setelah menekan <span class="font-semibold">Buka Kasir</span>, isi nama kasir yang sedang bertugas.</p>
+            </div>
+            <div v-else-if="account.isAuthenticated" class="rounded-xl bg-muted/50 p-3">
+              <p class="text-xs text-muted-foreground">Kasir yang bertugas</p>
+              <p class="mt-0.5 text-sm font-semibold">{{ account.user?.name || 'Nama akun tidak tersedia' }}</p>
+              <p class="mt-1 text-xs text-muted-foreground">Nama diambil dari akun yang sedang login.</p>
             </div>
             <div class="space-y-1.5">
               <Label for="open-note">Catatan (opsional)</Label>
               <Input id="open-note" v-model="openNote" placeholder="mis. shift pagi" />
             </div>
 
-            <Button class="w-full gap-2" :disabled="opening" @click="openSession">
+            <p v-if="openError" role="alert" class="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">{{ openError }}</p>
+
+            <Button class="w-full gap-2" :disabled="opening || !openingFormValid" @click="openSession">
               <DoorOpen class="size-4" />
               {{ opening ? 'Membuka…' : 'Buka Kasir' }}
             </Button>
@@ -628,6 +693,40 @@ async function exportHistoryPdf() {
         </div>
       </div>
       <div v-else class="p-5 text-sm text-muted-foreground">{{ historyReportLoading ? 'Memuat laporan…' : historyReportError || 'Pilih sesi yang sudah selesai.' }}</div>
+    </BottomSheet>
+
+    <BottomSheet :open="showOwnerOpeningConfirmation" title="Konfirmasi buka kasir" @update:open="showOwnerOpeningConfirmation = $event">
+      <div class="space-y-4 p-5">
+        <div class="rounded-xl border border-border bg-muted/50 p-4">
+          <p class="text-sm text-muted-foreground">Modal awal di laci</p>
+          <p class="mt-1 text-xl font-bold">{{ formatRupiah(openingCashValue) }}</p>
+          <p v-if="openingCashValue === 0" class="mt-2 text-sm text-warning">Modal awal Rp0. Pastikan benar tidak ada uang modal di laci.</p>
+        </div>
+        <div class="space-y-1.5">
+          <Label for="cashier-on-duty">Nama kasir yang sedang bertugas <span class="text-destructive">*</span></Label>
+          <Input id="cashier-on-duty" v-model="cashierName" autocomplete="name" required placeholder="Masukkan nama kasir" class="h-11 text-base" />
+          <p class="text-xs text-muted-foreground">Nama ini dicatat di sesi dan laporan kasir.</p>
+          <p v-if="!cashierName.trim()" role="alert" class="text-xs text-destructive">Nama kasir wajib diisi.</p>
+        </div>
+        <p v-if="openError" role="alert" class="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">{{ openError }}</p>
+        <div class="flex gap-3">
+          <Button class="min-h-12 flex-1" variant="outline" :disabled="opening" @click="showOwnerOpeningConfirmation = false">Batal</Button>
+          <Button class="min-h-12 flex-1" :disabled="opening || !cashierName.trim()" @click="confirmOwnerOpening">{{ opening ? 'Membuka…' : openingCashValue === 0 ? 'Ya, buka dengan Rp0' : 'Konfirmasi & buka kasir' }}</Button>
+        </div>
+      </div>
+    </BottomSheet>
+
+    <BottomSheet :open="showZeroOpeningConfirmation" title="Konfirmasi modal awal Rp0" @update:open="showZeroOpeningConfirmation = $event">
+      <div class="space-y-4 p-5">
+        <div id="zero-opening-confirmation" class="rounded-xl border border-warning/40 bg-warning/10 p-4" role="status" aria-labelledby="zero-opening-title" aria-describedby="zero-opening-description">
+          <p id="zero-opening-title" class="font-semibold">Modal awal tercatat Rp0</p>
+          <p id="zero-opening-description" class="mt-1 text-sm text-muted-foreground">Pastikan laci kas memang tidak memiliki uang modal sebelum membuka sesi.</p>
+        </div>
+        <div class="flex gap-3">
+          <Button class="min-h-12 flex-1" variant="outline" :disabled="opening" @click="showZeroOpeningConfirmation = false">Periksa kembali</Button>
+          <Button class="min-h-12 flex-1" :disabled="opening || !openingFormValid" @click="confirmZeroOpening">{{ opening ? 'Membuka…' : 'Ya, buka dengan Rp0' }}</Button>
+        </div>
+      </div>
     </BottomSheet>
   </div>
 </template>

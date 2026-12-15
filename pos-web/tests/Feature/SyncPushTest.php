@@ -737,6 +737,87 @@ it('denies a cashier changes to another cashiers sale, items and session even on
     $this->assertDatabaseHas('cashier_sessions', ['id' => 'session-first-cashier', 'status' => 'open']);
 });
 
+it('validates opening cash and preserves legacy Owner session rows with null cashier name', function () {
+    \App\Support\StoreContext::clear();
+    $session = syncCashierSessionPayload('session-zero-float-owner');
+    $session['opening_cash'] = 0;
+    $session['opened_by'] = null;
+    $device = 'device-zero-float-owner';
+
+    $missingAmount = $session;
+    unset($missingAmount['opening_cash']);
+    $this->postJson('/api/v1/sync/push', ['changes' => [
+        envelope('cashier_sessions', 'insert', $missingAmount, 'obx-opening-cash-missing'),
+    ]], ['X-Device-Id' => $device])->assertOk()->assertJsonPath('rejected.0.reason', 'invalid_payload');
+
+    $negativeAmount = array_merge($session, ['opening_cash' => -1, 'opened_by' => 'Kasir Sore']);
+    $this->postJson('/api/v1/sync/push', ['changes' => [
+        envelope('cashier_sessions', 'insert', $negativeAmount, 'obx-opening-cash-negative'),
+    ]], ['X-Device-Id' => $device])->assertOk()->assertJsonPath('rejected.0.reason', 'invalid_payload');
+
+    $missingName = $this->postJson('/api/v1/sync/push', ['changes' => [
+        envelope('cashier_sessions', 'insert', $session, 'obx-zero-float-missing-cashier'),
+    ]], ['X-Device-Id' => $device])->assertOk();
+    expect($missingName->json('rejected'))->toBe([]);
+    $this->assertDatabaseHas('cashier_sessions', [
+        'id' => $session['id'], 'opening_cash' => 0, 'opened_by' => null,
+    ]);
+
+    $emptyNameSession = array_merge($session, [
+        'id' => 'session-invalid-owner-cashier', 'opened_by' => str_repeat('x', 161),
+        'updated_at' => ms(200), 'created_at' => ms(200),
+    ]);
+    $emptyName = $this->postJson('/api/v1/sync/push', ['changes' => [
+        envelope('cashier_sessions', 'insert', $emptyNameSession, 'obx-zero-float-invalid-cashier'),
+    ]], ['X-Device-Id' => $device])->assertOk();
+    expect($emptyName->json('rejected'))->toBe([[
+        'id' => 'obx-zero-float-invalid-cashier', 'reason' => 'invalid_payload',
+    ]]);
+
+    $session['opened_by'] = 'Kasir Sore';
+    $session['id'] = 'session-zero-float-owner-with-name';
+    $session['updated_at'] = ms(300);
+    $synced = $this->postJson('/api/v1/sync/push', ['changes' => [
+        envelope('cashier_sessions', 'insert', $session, 'obx-zero-float-valid'),
+    ]], ['X-Device-Id' => $device])->assertOk();
+    expect($synced->json('rejected'))->toBe([]);
+    $this->assertDatabaseHas('cashier_sessions', [
+        'id' => $session['id'], 'opening_cash' => 0, 'opened_by' => 'Kasir Sore',
+    ]);
+});
+
+it('ignores a forged opened_by value from Kasir and stores their authenticated account name', function () {
+    $cashier = makeMember($this->store, 'cashier');
+    Sanctum::actingAs($cashier);
+    $session = syncCashierSessionPayload('session-forged-cashier-name');
+    $session['opening_cash'] = 0;
+    $session['opened_by'] = 'Nama Kasir Palsu';
+
+    $this->postJson('/api/v1/sync/push', [
+        'changes' => [envelope('cashier_sessions', 'insert', $session, 'obx-forged-cashier-name')],
+    ], ['X-Device-Id' => 'device-forged-cashier-name'])->assertOk()->assertJsonPath('rejected', []);
+
+    $this->assertDatabaseHas('cashier_sessions', [
+        'id' => $session['id'], 'opening_cash' => 0, 'opened_by' => $cashier->name,
+    ]);
+    $this->assertDatabaseMissing('cashier_sessions', [
+        'id' => $session['id'], 'opened_by' => 'Nama Kasir Palsu',
+    ]);
+});
+
+it('accepts the account name as the assigned cashier when Owner is also on duty', function () {
+    $session = syncCashierSessionPayload('session-owner-on-duty');
+    $session['opened_by'] = $this->owner->name;
+
+    $this->postJson('/api/v1/sync/push', [
+        'changes' => [envelope('cashier_sessions', 'insert', $session, 'obx-owner-on-duty')],
+    ], ['X-Device-Id' => 'device-owner-on-duty'])->assertOk()->assertJsonPath('rejected', []);
+
+    $this->assertDatabaseHas('cashier_sessions', [
+        'id' => $session['id'], 'opened_by' => $this->owner->name,
+    ]);
+});
+
 it('prevents cashier void and deletion after sale completion', function () {
     $cashier = makeMember($this->store, 'cashier');
     Sanctum::actingAs($cashier);
@@ -772,6 +853,9 @@ it('lets a cashier open and close only their own session', function () {
     $this->postJson('/api/v1/sync/push', ['changes' => [
         envelope('cashier_sessions', 'insert', $session, 'obx-open-own-session'),
     ]], ['X-Device-Id' => $device])->assertOk()->assertJsonPath('rejected', []);
+    $this->assertDatabaseHas('cashier_sessions', [
+        'id' => $session['id'], 'opened_by' => $cashier->name,
+    ]);
 
     $cashSale = openBillPayload([
         'id' => 'sale-session-cash', 'session_id' => $session['id'],

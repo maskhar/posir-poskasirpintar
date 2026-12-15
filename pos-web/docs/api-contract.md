@@ -479,8 +479,10 @@ bersifat lokal-FE; server menerimanya tapi mengabaikan untuk logika (kecuali ech
 | opening_cash / expected_cash | int | |
 | counted_cash / difference | int\|null | |
 | status | `open`\|`closed` | |
-| opened_by | string\|null | |
+| opened_by | string\|null | New clients require Owner to provide the cashier on duty before creating a local session. Server accepts null for legacy queued sessions; any provided value must be non-empty and at most 160 chars. For non-Owner roles, server overwrites client value with authenticated account name. This is an immutable session snapshot. |
 | note | string\|null | |
+
+At `cashier_sessions` insert, `opening_cash` is required and must be a non-negative integer. The client confirms `0` in the UI before creating the local session; no extra sync field is required. New clients require Owner to send a non-empty `opened_by` (cashier name), but server accepts null for legacy queued sessions to avoid stranding old outboxes; any supplied Owner value must be non-empty. Non-Owner roles cannot set attribution because server sets it from authenticated account name. Existing APK clients remain compatible with zero opening amounts and queued Owner sessions with null names.
 
 ### sales
 | field | tipe | ket |
