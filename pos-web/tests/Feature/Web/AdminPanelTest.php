@@ -1,8 +1,8 @@
 <?php
 
+use App\Actions\Admin\SetSuperadmin;
 use App\Models\Donation;
 use App\Models\User;
-use App\Actions\Admin\SetSuperadmin;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia;
 
@@ -14,6 +14,8 @@ beforeEach(function () {
 it('keeps ordinary users out of the platform area', function () {
     $this->actingAs($this->owner)->get(route('admin.dashboard'))->assertForbidden();
     $this->actingAs($this->owner)->get(route('admin.stores.index'))->assertForbidden();
+    $this->actingAs($this->owner)->get(route('admin.stores.report', $this->store))->assertForbidden();
+    $this->actingAs($this->owner)->get(route('admin.stores.export', $this->store))->assertForbidden();
     $this->actingAs($this->owner)->get(route('admin.users.index'))->assertForbidden();
     $this->actingAs($this->owner)->get(route('admin.donations.index'))->assertForbidden();
 });
@@ -33,10 +35,21 @@ it('shows platform-wide numbers to a superadmin', function () {
         ->assertOk()
         ->assertInertia(fn (AssertableInertia $page) => $page
             ->component('Admin/Dashboard')
+            ->where('app.web_version', '0.2.0')
             ->where('kpi.products', 1)
             ->where('kpi.stores', 1)
             ->has('growth.months', 12)
             ->has('revenue.values', 12));
+});
+
+it('serves report details only for the route-bound store in the superadmin area', function () {
+    $superadmin = makeSuperadmin();
+
+    $this->actingAs($superadmin)
+        ->getJson(route('admin.stores.report', $this->store))
+        ->assertOk()
+        ->assertJsonPath('store.id', $this->store->id)
+        ->assertJsonPath('store.name', $this->store->name);
 });
 
 it('lists stores across tenants without an active store context', function () {

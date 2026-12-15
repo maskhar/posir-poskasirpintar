@@ -83,7 +83,7 @@ class AdminStoreController extends Controller
         ]);
     }
 
-    public function show(Store $store): Response
+    public function show(Request $request, Store $store): Response
     {
         $products = Product::withoutGlobalScope(StoreScope::class)
             ->where('store_id', $store->id)->whereNull('deleted_at')
@@ -167,6 +167,7 @@ class AdminStoreController extends Controller
             'categories' => $categories,
             'media' => $media,
             'destructive_actions_enabled' => (bool) config('store_lifecycle.destructive_enabled', false),
+            'admin_import_preview' => $request->session()->get('admin_import_preview'),
         ]);
     }
 

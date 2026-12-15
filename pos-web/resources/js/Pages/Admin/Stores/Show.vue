@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { Link, router, useForm } from '@inertiajs/vue3'
-import { ArrowLeft, Archive, Image, Package, ReceiptText, Store as StoreIcon, ArrowRightLeft, AlertTriangle, RotateCcw, Trash2 } from '@lucide/vue'
+import { ArrowLeft, Archive, Image, Package, ReceiptText, Store as StoreIcon, ArrowRightLeft, AlertTriangle, RotateCcw, Trash2, Download, Upload, BarChart3 } from '@lucide/vue'
 import AdminLayout from '@/Layouts/AdminLayout.vue'
 import Card from '@/Components/ui/Card.vue'
 import Badge from '@/Components/ui/Badge.vue'
@@ -20,6 +20,27 @@ interface ProductRow { id: string; name: string; sku: string | null; barcode: st
 interface SaleRow { id: string; number: string; total: number; status: string; payment_method: string; sold_at: number }
 interface MediaRow { id: string; mime: string; width: number | null; height: number | null; bytes: number | null; remote_url: string | null; updated_at: number }
 interface CategoryRow { id: string; name: string; sort_order: number; color: string | null }
+interface ImportPreviewRow { line: number; status: 'new' | 'update' | 'error'; label: string; reason: string | null }
+interface ImportPreview {
+  token: string
+  dataset: 'produk' | 'kategori' | 'kas' | 'stok' | string
+  filename: string
+  summary: { total: number; new: number; update: number; error: number }
+  rows: ImportPreviewRow[]
+  truncated: number
+}
+interface ReportSummary {
+  [key: string]: string | number | null | undefined
+}
+interface StoreReport {
+  store?: { id?: number; name?: string }
+  store_id?: number
+  period?: { from?: string | null; to?: string | null }
+  summary?: ReportSummary
+  sales?: Paginated<SaleRow> | SaleRow[]
+  payment_totals?: Array<{ method: string; amount: number; orders?: number }>
+  daily?: Array<{ date: string; transactions: number; revenue: number }>
+}
 interface LifecycleImpact {
   store_id: number
   store_name: string
@@ -59,6 +80,7 @@ const props = defineProps<{
   categories: CategoryRow[]
   media: Paginated<MediaRow>
   destructive_actions_enabled: boolean
+  admin_import_preview?: ImportPreview | null
 }>()
 
 const isArchived = computed(() => Boolean(props.store.archived_at))
@@ -90,6 +112,20 @@ const impactLoading = ref(false)
 const impactError = ref('')
 const hardResetForm = useForm({ confirmation_name: '', confirmation_phrase: '', password: '', reason: '', backup_reference: '', acknowledge_irreversible: false })
 const permanentDeleteForm = useForm({ confirmation_name: '', confirmation_phrase: '', password: '', reason: '', backup_reference: '', acknowledge_irreversible: false })
+const importForm = useForm<{ dataset: 'produk' | 'kategori' | 'kas' | 'stok'; berkas: File | null; token: string }>({ dataset: 'produk', berkas: null, token: '' })
+const importPreview = computed(() => props.admin_import_preview ?? null)
+const report = ref<StoreReport | null>(null)
+const reportLoading = ref(true)
+const reportError = ref('')
+const reportDateFrom = ref('')
+const reportDateTo = ref('')
+const reportUrl = computed(() => {
+  const query = new URLSearchParams()
+  if (reportDateFrom.value) query.set('from', reportDateFrom.value)
+  if (reportDateTo.value) query.set('to', reportDateTo.value)
+  const suffix = query.toString()
+  return `${route('admin.stores.report', props.store.id)}${suffix ? `?${suffix}` : ''}`
+})
 const ROLE_LABELS: Record<string, string> = { owner: 'Pemilik', admin: 'Admin', cashier: 'Kasir', employee: 'Pegawai' }
 const METHOD_LABELS: Record<string, string> = { cash: 'Tunai', qris: 'QRIS', transfer: 'Transfer', card: 'Kartu', mixed: 'Campuran' }
 const SALE_COLUMNS = [
@@ -97,6 +133,58 @@ const SALE_COLUMNS = [
   { key: 'payment_method', label: 'Metode', hideOnMobile: true }, { key: 'status', label: 'Status' },
   { key: 'total', label: 'Total', align: 'right' as const },
 ]
+const IMPORT_STATUS_LABELS: Record<string, string> = { new: 'Baru', update: 'Diperbarui', error: 'Error' }
+const IMPORT_DATASET_LABELS: Record<string, string> = { produk: 'Produk', kategori: 'Kategori', kas: 'Arus kas', stok: 'Stok opname' }
+const REPORT_LABELS: Record<string, string> = {
+  sales_count: 'Transaksi selesai', gross_sales: 'Omzet kotor', void_count: 'Transaksi void',
+  void_amount: 'Nilai void', open_count: 'Open bill', refund_amount: 'Nominal refund historis',
+  cashflow_income: 'Arus kas masuk', cashflow_expense: 'Arus kas keluar',
+}
+const reportSummaryRows = computed(() => Object.entries(report.value?.summary ?? {}).map(([key, value]) => ({
+  label: REPORT_LABELS[key] ?? key.replaceAll('_', ' ').replace(/\b\p{L}/gu, (letter) => letter.toLocaleUpperCase('id-ID')),
+  value: typeof value === 'number' && /(gross_sales|revenue|omzet|amount|cashflow_income|cashflow_expense)/i.test(key) ? formatRupiah(value) : value ?? '—',
+})))
+
+onMounted(() => { void loadStoreReport() })
+
+async function loadStoreReport() {
+  reportLoading.value = true
+  reportError.value = ''
+  try {
+    const response = await fetch(reportUrl.value, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+    if (!response.ok) throw new Error('Rincian laporan toko gagal dimuat. Coba muat ulang data.')
+    report.value = await response.json() as StoreReport
+  } catch (error) {
+    reportError.value = error instanceof Error ? error.message : 'Rincian laporan toko gagal dimuat.'
+  } finally {
+    reportLoading.value = false
+  }
+}
+
+function previewImport() {
+  importForm.clearErrors()
+  importForm.token = ''
+  importForm.post(route('admin.stores.import.preview', props.store.id), {
+    preserveScroll: true,
+    forceFormData: true,
+  })
+}
+
+function commitImport() {
+  if (!importPreview.value || isArchived.value) return
+  importForm.dataset = importPreview.value.dataset as 'produk' | 'kategori' | 'kas' | 'stok'
+  importForm.token = importPreview.value.token
+  // File was uploaded for preview already; commit only the scoped token.
+  importForm.berkas = null
+  importForm.post(route('admin.stores.import.commit', props.store.id), {
+    preserveScroll: true,
+    onSuccess: () => { importForm.reset(); importForm.clearErrors() },
+  })
+}
+
+function reportMethodName(method: string) { return METHOD_LABELS[method] ?? method }
+const reportSales = computed(() => Array.isArray(report.value?.sales) ? report.value.sales : (report.value?.sales as Paginated<SaleRow> | undefined)?.data ?? [])
+const reportPayments = computed(() => report.value?.payment_totals ?? [])
 
 function archiveStore() {
   archiveForm.confirmation = 'ARSIPKAN'
@@ -250,6 +338,81 @@ function closeLifecycleAction() {
         <StatTile label="Anggota" :value="formatNumber(kpi.members)" />
         <StatTile label="Catatan arus kas" :value="formatNumber(kpi.cashflow_entries)" />
       </div>
+
+      <Card title="Laporan toko" description="Ringkasan dan rincian transaksi untuk toko ini saja.">
+        <template #actions>
+          <a :href="route('admin.stores.export', store.id)" class="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-brand px-4 text-sm font-medium text-brand-ink transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+            <Download class="size-4" aria-hidden="true" />Ekspor semua data
+          </a>
+        </template>
+        <div class="space-y-5">
+          <p class="text-xs text-ink-muted" role="note">ZIP memuat data bisnis, rincian laporan, dan gambar katalog yang tersedia. Bukti foto pembayaran privat tidak disertakan.</p>
+          <form class="flex flex-wrap items-end gap-3" @submit.prevent="loadStoreReport">
+            <label class="block space-y-1"><span class="text-xs font-medium text-ink-muted">Dari tanggal</span><Input v-model="reportDateFrom" type="date" /></label>
+            <label class="block space-y-1"><span class="text-xs font-medium text-ink-muted">Sampai tanggal</span><Input v-model="reportDateTo" type="date" /></label>
+            <Button type="submit" variant="outline" :disabled="reportLoading"><BarChart3 class="size-4" aria-hidden="true" />{{ reportLoading ? 'Memuat…' : 'Tampilkan laporan' }}</Button>
+            <Button v-if="reportDateFrom || reportDateTo" variant="ghost" :disabled="reportLoading" @click="reportDateFrom = ''; reportDateTo = ''; loadStoreReport()">Hapus filter</Button>
+          </form>
+
+          <p v-if="reportError" class="rounded-xl border border-danger/40 bg-danger/10 p-3 text-sm text-danger" role="alert">{{ reportError }} <button type="button" class="ml-1 underline" @click="loadStoreReport">Coba lagi</button></p>
+          <p v-else-if="reportLoading" class="text-sm text-ink-muted" role="status">Memuat rincian laporan toko…</p>
+          <template v-else-if="report">
+            <div v-if="reportSummaryRows.length" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5" aria-label="Ringkasan laporan toko">
+              <div v-for="item in reportSummaryRows" :key="item.label" class="rounded-xl border border-border bg-surface-sunken p-3"><p class="text-xs text-ink-muted">{{ item.label }}</p><p class="mt-1 text-lg font-semibold tabular-nums text-ink">{{ item.value }}</p></div>
+            </div>
+
+            <div class="grid gap-5 xl:grid-cols-2">
+              <section aria-labelledby="store-report-daily-heading">
+                <h3 id="store-report-daily-heading" class="mb-2 text-sm font-semibold text-ink">Penjualan harian</h3>
+                <div v-if="report.daily?.length" class="overflow-x-auto rounded-xl border border-border">
+                  <table class="w-full min-w-[420px] text-left text-sm"><thead class="bg-surface-sunken text-xs text-ink-muted"><tr><th class="px-3 py-2 font-medium">Tanggal</th><th class="px-3 py-2 text-right font-medium">Transaksi</th><th class="px-3 py-2 text-right font-medium">Omzet</th></tr></thead><tbody class="divide-y divide-border"><tr v-for="day in report.daily" :key="day.date"><td class="px-3 py-2 text-ink">{{ day.date }}</td><td class="px-3 py-2 text-right tabular-nums text-ink-muted">{{ formatNumber(day.transactions) }}</td><td class="px-3 py-2 text-right tabular-nums font-medium text-ink">{{ formatRupiah(day.revenue) }}</td></tr></tbody></table>
+                </div>
+                <p v-else class="rounded-xl border border-dashed border-border p-4 text-sm text-ink-muted">Belum ada transaksi selesai pada rentang ini.</p>
+              </section>
+              <section aria-labelledby="store-report-payment-heading">
+                <h3 id="store-report-payment-heading" class="mb-2 text-sm font-semibold text-ink">Rincian metode pembayaran</h3>
+                <div v-if="reportPayments.length" class="overflow-x-auto rounded-xl border border-border">
+                  <table class="w-full min-w-[360px] text-left text-sm"><thead class="bg-surface-sunken text-xs text-ink-muted"><tr><th class="px-3 py-2 font-medium">Metode</th><th class="px-3 py-2 text-right font-medium">Nominal</th></tr></thead><tbody class="divide-y divide-border"><tr v-for="payment in reportPayments" :key="payment.method"><td class="px-3 py-2 text-ink">{{ reportMethodName(payment.method) }}</td><td class="px-3 py-2 text-right tabular-nums font-medium text-ink">{{ formatRupiah(payment.amount) }}</td></tr></tbody></table>
+                </div>
+                <p v-else class="rounded-xl border border-dashed border-border p-4 text-sm text-ink-muted">Rincian pembayaran belum tersedia.</p>
+              </section>
+            </div>
+
+            <section aria-labelledby="store-report-recent-heading">
+              <h3 id="store-report-recent-heading" class="mb-2 text-sm font-semibold text-ink">Transaksi terbaru</h3>
+              <DataTable v-if="reportSales.length" :columns="SALE_COLUMNS" :rows="reportSales">
+                <template #cell-number="{ row }"><span class="font-medium text-ink">{{ row.number }}</span></template>
+                <template #cell-sold_at="{ row }"><span class="text-ink-muted">{{ formatDateTime(row.sold_at) }}</span></template>
+                <template #cell-payment_method="{ row }"><span class="text-ink-muted">{{ METHOD_LABELS[row.payment_method] ?? row.payment_method }}</span></template>
+                <template #cell-status="{ row }"><Badge :tone="row.status === 'void' ? 'danger' : row.status === 'completed' ? 'success' : 'neutral'">{{ row.status === 'void' ? 'Void' : row.status === 'completed' ? 'Selesai' : 'Terbuka' }}</Badge></template>
+                <template #cell-total="{ row }"><span class="font-medium tabular-nums" :class="row.status === 'void' ? 'text-ink-subtle line-through' : 'text-ink'">{{ formatRupiah(row.total) }}</span></template>
+              </DataTable>
+              <p v-else class="rounded-xl border border-dashed border-border p-4 text-sm text-ink-muted">Belum ada transaksi pada toko ini.</p>
+            </section>
+          </template>
+        </div>
+      </Card>
+
+      <Card title="Impor data toko" description="Unggah CSV/XLSX, periksa pratinjau, lalu terapkan ke toko ini.">
+        <div class="space-y-4">
+          <p class="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm text-ink" role="note">Jenis impor tersedia: produk, kategori, arus kas, dan stok opname. SKU/barcode wajib untuk produk atau stok opname. Foto produk dan variasi belum dapat diimpor. Impor arus kas selalu menambahkan catatan baru; mengunggah berkas yang sama dua kali akan menggandakan catatan. Data hanya masuk ke <strong>{{ store.name }}</strong>; baris bermasalah akan dilewati saat penerapan.</p>
+          <form class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] lg:items-end" @submit.prevent="previewImport">
+            <label class="block space-y-1.5"><span class="text-sm font-medium text-ink">Jenis data</span><select v-model="importForm.dataset" class="h-10 w-full rounded-xl border border-border-strong bg-surface-raised px-3 text-sm text-ink focus:border-brand focus:outline-none" :disabled="isArchived || importForm.processing"><option value="produk">Produk</option><option value="kategori">Kategori</option><option value="kas">Arus kas</option><option value="stok">Stok opname</option></select><a :href="route('admin.stores.import.template', [store.id, importForm.dataset])" class="inline-flex min-h-10 items-center text-sm font-medium text-brand underline-offset-2 hover:underline" :aria-label="`Unduh template CSV ${IMPORT_DATASET_LABELS[importForm.dataset]}`">Unduh template CSV</a></label>
+            <label class="block space-y-1.5"><span class="text-sm font-medium text-ink">Berkas CSV/XLSX</span><input type="file" accept=".csv,.txt,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required :disabled="isArchived || importForm.processing" class="block min-h-10 w-full rounded-xl border border-border-strong bg-surface-raised px-3 py-2 text-sm text-ink file:mr-3 file:rounded-lg file:border-0 file:bg-brand-soft file:px-3 file:py-1 file:text-xs file:font-medium file:text-brand disabled:opacity-50" @change="importForm.berkas = ($event.target as HTMLInputElement).files?.[0] ?? null" /><span class="text-xs text-ink-muted">Unggah akan memvalidasi data tanpa langsung menulisnya.</span></label>
+            <Button type="submit" variant="outline" :disabled="isArchived || importForm.processing || !importForm.berkas"><Upload class="size-4" aria-hidden="true" />{{ importForm.processing ? 'Memeriksa…' : 'Pratinjau impor' }}</Button>
+          </form>
+          <p v-if="isArchived" class="text-sm text-warning" role="status">Toko arsip hanya-baca; impor dinonaktifkan.</p>
+          <p v-if="importForm.errors.berkas || importForm.errors.dataset || importForm.errors.token" class="text-sm text-danger" role="alert">{{ importForm.errors.berkas || importForm.errors.dataset || importForm.errors.token }}</p>
+
+          <section v-if="importPreview" class="space-y-3 rounded-xl border border-border bg-surface-sunken p-4" aria-labelledby="import-preview-heading">
+            <div class="flex flex-wrap items-start justify-between gap-3"><div><h3 id="import-preview-heading" class="text-sm font-semibold text-ink">Pratinjau: {{ importPreview.filename }}</h3><p class="mt-1 text-xs text-ink-muted">{{ IMPORT_DATASET_LABELS[importPreview.dataset] ?? importPreview.dataset }} · belum ada perubahan yang diterapkan.</p></div><Button type="button" :disabled="isArchived || importForm.processing || !(importPreview.summary.new + importPreview.summary.update)" @click="commitImport">{{ importForm.processing ? 'Menerapkan…' : `Terapkan ${formatNumber(importPreview.summary.new + importPreview.summary.update)} baris valid` }}</Button></div>
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-4"><div class="rounded-lg border border-border bg-surface-raised p-3"><span class="block text-xs text-ink-muted">Baris</span><strong class="tabular-nums text-ink">{{ formatNumber(importPreview.summary.total) }}</strong></div><div class="rounded-lg border border-border bg-surface-raised p-3"><span class="block text-xs text-ink-muted">Data baru</span><strong class="tabular-nums text-ink">{{ formatNumber(importPreview.summary.new) }}</strong></div><div class="rounded-lg border border-border bg-surface-raised p-3"><span class="block text-xs text-ink-muted">Diperbarui</span><strong class="tabular-nums text-ink">{{ formatNumber(importPreview.summary.update) }}</strong></div><div class="rounded-lg border border-border bg-surface-raised p-3"><span class="block text-xs text-ink-muted">Error</span><strong class="tabular-nums" :class="importPreview.summary.error ? 'text-danger' : 'text-ink'">{{ formatNumber(importPreview.summary.error) }}</strong></div></div>
+            <p v-if="importPreview.summary.error" class="text-sm text-danger" role="alert">{{ formatNumber(importPreview.summary.error) }} baris bermasalah dan akan dilewati. Baris valid tetap bisa diterapkan.</p>
+            <div class="max-h-80 overflow-auto rounded-lg border border-border bg-surface-raised"><table class="w-full min-w-[520px] text-left text-sm"><thead class="sticky top-0 bg-surface-sunken text-xs text-ink-muted"><tr><th class="px-3 py-2 font-medium">Baris</th><th class="px-3 py-2 font-medium">Data</th><th class="px-3 py-2 font-medium">Status</th><th class="px-3 py-2 font-medium">Keterangan</th></tr></thead><tbody class="divide-y divide-border"><tr v-for="row in importPreview.rows" :key="row.line"><td class="px-3 py-2 tabular-nums text-ink-muted">{{ row.line }}</td><td class="px-3 py-2 text-ink">{{ row.label }}</td><td class="px-3 py-2"><Badge :tone="row.status === 'error' ? 'danger' : row.status === 'new' ? 'brand' : 'success'">{{ IMPORT_STATUS_LABELS[row.status] ?? row.status }}</Badge></td><td class="px-3 py-2 text-ink-muted">{{ row.reason || 'Siap diterapkan' }}</td></tr></tbody></table></div>
+            <p v-if="importPreview.truncated" class="text-xs text-ink-muted">{{ formatNumber(importPreview.truncated) }} baris lain tidak ditampilkan. Jumlah total tetap tercakup di ringkasan.</p>
+          </section>
+        </div>
+      </Card>
 
       <div class="grid gap-6 xl:grid-cols-2">
         <Card title="Katalog produk" :description="`${formatNumber(products.total)} produk · dibagi per halaman`" flush>

@@ -5,6 +5,15 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/) & [SemVer](http
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
+### Added — Impor, ekspor, dan laporan Superadmin
+- Superadmin dapat mengimpor dataset yang memang didukung importer ke toko terpilih melalui pratinjau dan konfirmasi; pratinjau dikunci ke akun, dataset, toko, dan identitas tenant saat dibuat.
+- Halaman detail toko Superadmin menampilkan rincian laporan, ringkasan harian, metode pembayaran, dan transaksi terbaru.
+- Ekspor lengkap toko tersedia sebagai arsip ZIP berisi dataset bisnis dan ringkasan laporan; bukti pembayaran privat tidak disertakan.
+- Versi produk POSIR Web ditampilkan terpisah dari versi APK Android.
+- Detail scope dan keterbatasan impor/ekspor: `docs/features/superadmin-store-data.md`.
+
 ### Added — Langganan outlet tambahan (administrasi manual)
 - Kuota awal Owner mencakup 1 outlet gratis; slot outlet tambahan memakai harga
   tahunan awal Rp99.000 per slot untuk 12 bulan.

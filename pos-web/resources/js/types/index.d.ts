@@ -175,7 +175,7 @@ export interface SharedProps {
   flash: { success: string | null; error: string | null }
   /** Hanya terisi untuk superadmin — lihat HandleInertiaRequests. */
   platform: { pending_donations: number } | null
-  app: { name: string }
+  app: { name: string; web_version: string }
   /**
    * Meta halaman dari server (App\Support\PageSeo). Sumbernya di PHP karena
    * web ini bukan SSR — app.blade.php yang mencetaknya untuk perayap, dan

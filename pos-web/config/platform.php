@@ -23,6 +23,9 @@ return [
 
     'repository' => env('PLATFORM_WEB_REPOSITORY'),
 
+    // POSIR Web release version; independent of Android APK versionCode/versionName.
+    'web_version' => '0.2.0',
+
     'android_repository' => env('PLATFORM_ANDROID_REPOSITORY'),
 
     /*

@@ -125,7 +125,7 @@ function isActive(name: string): boolean {
       <slot />
     </div>
 
-    <p class="pb-8 text-center text-xs text-ink-subtle">Masuk sebagai {{ user?.email }}</p>
+    <p class="pb-8 text-center text-xs text-ink-subtle">Masuk sebagai {{ user?.email }} · POSIR Web v{{ page.props.app.web_version }}</p>
 
     <FlashToast />
   </div>

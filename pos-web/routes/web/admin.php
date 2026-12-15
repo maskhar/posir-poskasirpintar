@@ -4,6 +4,8 @@ use App\Http\Controllers\Web\Admin\AdminDashboardController;
 use App\Http\Controllers\Web\Admin\AdminDonationController;
 use App\Http\Controllers\Web\Admin\AdminDonationSettingsController;
 use App\Http\Controllers\Web\Admin\AdminStoreController;
+use App\Http\Controllers\Web\Admin\AdminStoreDataController;
+use App\Http\Controllers\Web\Admin\AdminStoreImportController;
 use App\Http\Controllers\Web\Admin\AdminStoreLifecycleController;
 use App\Http\Controllers\Web\Admin\AdminSubscriptionController;
 use App\Http\Controllers\Web\Admin\AdminSyncController;
@@ -34,6 +36,16 @@ Route::middleware(['auth', EnsureOnboardingComplete::class, 'superadmin'])
 
         Route::get('toko', [AdminStoreController::class, 'index'])->name('stores.index');
         Route::get('toko/{store}', [AdminStoreController::class, 'show'])->name('stores.show');
+        Route::get('toko/{store}/laporan/data', [AdminStoreDataController::class, 'report'])
+            ->middleware('throttle:30,1')->name('stores.report');
+        Route::get('toko/{store}/ekspor', [AdminStoreDataController::class, 'exportAll'])
+            ->middleware('throttle:5,1')->name('stores.export');
+        Route::post('toko/{store}/impor/pratinjau', [AdminStoreImportController::class, 'preview'])
+            ->middleware('throttle:10,1')->name('stores.import.preview');
+        Route::get('toko/{store}/impor/template/{dataset}', [AdminStoreImportController::class, 'template'])
+            ->middleware('throttle:30,1')->name('stores.import.template');
+        Route::post('toko/{store}/impor/terapkan', [AdminStoreImportController::class, 'commit'])
+            ->middleware('throttle:5,1')->name('stores.import.commit');
         Route::get('toko/{store}/lifecycle-impact', [AdminStoreLifecycleController::class, 'impact'])->name('stores.lifecycle-impact');
         Route::post('toko/{store}/reset-permanen', [AdminStoreLifecycleController::class, 'hardReset'])
             ->middleware('throttle:2,1')->name('stores.hard-reset');

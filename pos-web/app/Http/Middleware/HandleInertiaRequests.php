@@ -30,7 +30,10 @@ class HandleInertiaRequests extends Middleware
     {
         return [
             ...parent::share($request),
-            'app' => ['name' => config('app.name')],
+            'app' => [
+                'name' => config('app.name'),
+                'web_version' => (string) config('platform.web_version', '0.2.0'),
+            ],
             'publicRegistration' => (bool) config('platform.public_registration'),
             /*
              * Wajib closure: Inertia\Middleware memanggil share() SEBELUM
