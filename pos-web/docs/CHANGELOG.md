@@ -3,7 +3,11 @@
 Semua perubahan penting pada **POSIR - POS Kasir Pintar** dicatat di sini.
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/) & [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.7.1] - 2026-12-16
+
+### Fixed
+- Tombol simpan pengaturan POS dan simpan/tambah voucher kini mengirim form dengan benar.
+- Tautan selfie masuk/pulang pada laporan absensi membuka pratinjau di popup, bukan tab baru.
 
 ## [0.7.0] - 2026-12-16
 

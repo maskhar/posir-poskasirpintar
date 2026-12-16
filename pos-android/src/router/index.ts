@@ -3,7 +3,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useAccountStore } from '@/stores/account'
 import { isCloudCashier } from '@/components/layout/navItems'
 import { Network } from '@capacitor/network'
-import { cashierAllowedPath, employeeAllowedPath, onboardingRedirect, shouldRedirectToLocalLock } from '@/services/auth/onboardingAccess'
+import { onboardingRedirect, roleAccessRedirect, shouldRedirectToLocalLock } from '@/services/auth/onboardingAccess'
 
 const routes: RouteRecordRaw[] = [
   { path: '/', name: 'home', component: () => import('@/pages/HomePage.vue') },
@@ -209,15 +209,9 @@ router.beforeEach(async (to) => {
     // Saat online, login Cloud wajib dilakukan sebelum masuk kembali.
     if ((await Network.getStatus()).connected) return { path: '/connect' }
   }
-  // UI guard berlaku juga untuk deep link; otorisasi server tetap wajib.
-  // /connect diperlukan untuk sinkronisasi dan keluar dari akun kasir.
-  if (isCloudCashier(account)) {
-    if (!cashierAllowedPath(to.path)) {
-      return { path: '/pos' }
-    }
-  }
+  // Role Karyawan didahulukan karena restrictedDeviceMode juga aktif untuk akun non-Owner.
+  // Jika urutannya terbalik, tab Akun yang terlihat kembali ke /attendance.
   const role = account.currentStore?.role
-  if (role === 'employee' && !employeeAllowedPath(to.path)) return { path: '/attendance' }
-  if (to.path === '/attendance' && !['employee', 'cashier'].includes(role ?? '')) return { path: '/' }
-  if (to.path === '/attendance/account' && role !== 'employee') return { path: '/' }
+  const redirect = roleAccessRedirect(to.path, role, isCloudCashier(account))
+  if (redirect) return { path: redirect }
 })

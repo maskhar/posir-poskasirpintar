@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cashierAllowedPath, classifyAccountRecovery, employeeAllowedPath, isFirstCloudAttachment, mayClearKnownStoreCache, onboardingRedirect, shouldRedirectToLocalLock, shouldResumeSourceOutlet, unlinkedAccountSwitchHasForeignData } from '../src/services/auth/onboardingAccess.ts'
+import { cashierAllowedPath, classifyAccountRecovery, employeeAllowedPath, isFirstCloudAttachment, mayClearKnownStoreCache, onboardingRedirect, roleAccessRedirect, shouldRedirectToLocalLock, shouldResumeSourceOutlet, unlinkedAccountSwitchHasForeignData } from '../src/services/auth/onboardingAccess.ts'
 
 const base = { path: '/pos', authenticated: false, pending: false, restrictedDeviceMode: false, online: true }
 
@@ -64,6 +64,12 @@ test('employee can access attendance and account only; cashier attendance remain
     assert.equal(employeeAllowedPath(path), false, `${path} must be blocked for employee`)
   }
   assert.equal(cashierAllowedPath('/attendance'), true)
+})
+
+test('employee account tab is not blocked by restricted cashier-device mode', () => {
+  assert.equal(roleAccessRedirect('/attendance/account', 'employee', true), null)
+  assert.equal(roleAccessRedirect('/attendance', 'employee', true), null)
+  assert.equal(roleAccessRedirect('/pos', 'employee', true), '/attendance')
 })
 
 test('first account can preserve local data, but another pending owner cannot claim it', () => {

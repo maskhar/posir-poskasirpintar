@@ -52,6 +52,15 @@ export function employeeAllowedPath(path: string): boolean {
   return ['/attendance', '/attendance/account', '/connect', '/lock'].includes(path)
 }
 
+/** Periksa hak Karyawan lebih dulu karena mode perangkat terbatas juga berlaku untuk akun non-Owner. */
+export function roleAccessRedirect(path: string, role: string | undefined, cashierMode: boolean): string | null {
+  if (role === 'employee') return employeeAllowedPath(path) ? null : '/attendance'
+  if (cashierMode && !cashierAllowedPath(path)) return '/pos'
+  if (path === '/attendance' && !['employee', 'cashier'].includes(role ?? '')) return '/'
+  if (path === '/attendance/account' && role !== 'employee') return '/'
+  return null
+}
+
 /** Pending account has no store yet; only same account may attach local rows. */
 export function unlinkedAccountSwitchHasForeignData(
   sourceStoreId: string | null,

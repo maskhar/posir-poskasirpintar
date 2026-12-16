@@ -3,6 +3,13 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/) & [SemVer](https://semver.org/).
 Tiap phase = satu rilis minor.
 
+## [0.4.1]
+
+### Fixed — Navigasi Akun karyawan
+- Tab Akun karyawan kini membuka halaman akun; role Karyawan diprioritaskan sebelum pembatasan perangkat Kasir pada router.
+- Footer versi tetap mengikuti `package.json`; target `versionName=0.4.1`, `versionCode=401`.
+- APK debug dibuat untuk QA; belum diuji pada perangkat dan bukan APK produksi bertanda tangan.
+
 ## [0.4.0]
 
 ### Added — Absensi karyawan dan kasir

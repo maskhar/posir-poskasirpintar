@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { router } from '@inertiajs/vue3'
+import { ref } from 'vue'
 import { ClipboardCheck, MapPin, UserRound } from '@lucide/vue'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import Badge from '@/Components/ui/Badge.vue'
@@ -44,6 +45,9 @@ const props = defineProps<{
   status_options: StatusOption[]
 }>()
 
+const photoDialog = ref<HTMLDialogElement | null>(null)
+const selectedPhoto = ref<{ url: string; label: string } | null>(null)
+
 const columns = [
   { key: 'employee', label: 'Karyawan' },
   { key: 'work_date', label: 'Tanggal' },
@@ -78,6 +82,16 @@ function statusTone(value: string | null): 'success' | 'warning' | 'danger' | 'n
 function measurement(value: string | number | null, suffix: string): string {
   if (value === null) return '—'
   return `${formatNumber(Number(value))} ${suffix}`
+}
+
+function openPhoto(url: string | null, label: string): void {
+  if (!url) return
+  selectedPhoto.value = { url, label }
+  photoDialog.value?.showModal()
+}
+
+function closePhoto(): void {
+  photoDialog.value?.close()
 }
 </script>
 
@@ -151,13 +165,30 @@ function measurement(value: string | number | null, suffix: string): string {
         </template>
         <template #cell-evidence="{ row }">
           <div class="flex flex-col items-start gap-2 text-xs">
-            <a v-if="row.check_in_photo_url" :href="row.check_in_photo_url" target="_blank" rel="noopener" class="min-h-11 inline-flex items-center text-brand underline">Selfie masuk</a>
-            <a v-if="row.check_out_photo_url" :href="row.check_out_photo_url" target="_blank" rel="noopener" class="min-h-11 inline-flex items-center text-brand underline">Selfie pulang</a>
+            <button v-if="row.check_in_photo_url" type="button" class="min-h-11 inline-flex items-center text-brand underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand" :aria-label="`Lihat selfie masuk ${row.employee_name}`" aria-haspopup="dialog" @click="openPhoto(row.check_in_photo_url, `Selfie masuk · ${row.employee_name}`)">Selfie masuk</button>
+            <button v-if="row.check_out_photo_url" type="button" class="min-h-11 inline-flex items-center text-brand underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand" :aria-label="`Lihat selfie pulang ${row.employee_name}`" aria-haspopup="dialog" @click="openPhoto(row.check_out_photo_url, `Selfie pulang · ${row.employee_name}`)">Selfie pulang</button>
             <span v-if="!row.check_in_photo_url && !row.check_out_photo_url" class="text-ink-subtle">—</span>
           </div>
         </template>
       </DataTable>
       <Pagination :meta="records" />
     </Card>
+
+    <dialog
+      ref="photoDialog"
+      aria-labelledby="attendance-photo-title"
+      class="m-auto w-[min(92vw,44rem)] max-w-none rounded-2xl border border-border bg-surface p-0 text-ink shadow-2xl backdrop:bg-black/70"
+      @click.self="closePhoto"
+    >
+      <div v-if="selectedPhoto" class="space-y-4 p-4 sm:p-6">
+        <div class="flex items-center justify-between gap-4">
+          <h2 id="attendance-photo-title" class="text-base font-semibold">{{ selectedPhoto.label }}</h2>
+          <button type="button" class="min-h-11 min-w-11 rounded-xl border border-border px-3 text-sm font-medium hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand" aria-label="Tutup pratinjau selfie" @click="closePhoto">Tutup</button>
+        </div>
+        <div class="flex max-h-[78vh] justify-center overflow-auto rounded-xl bg-surface-raised p-2">
+          <img :src="selectedPhoto.url" :alt="selectedPhoto.label" class="max-h-[74vh] max-w-full object-contain">
+        </div>
+      </div>
+    </dialog>
   </AppLayout>
 </template>
