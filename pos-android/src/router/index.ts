@@ -75,7 +75,7 @@ const routes: RouteRecordRaw[] = [
   },
 
   // POS + transaksi (Phase 2)
-  { path: '/pos', name: 'pos', component: () => import('@/pages/pos/PosPage.vue') },
+  { path: '/pos', name: 'pos', component: () => import('@/pages/pos/PosPage.vue'), meta: { hideNav: true } },
   {
     // Mode scan: kamera setengah layar + keranjang. hideNav supaya area
     // kamera & keranjang gak berebut ruang dengan bottom nav.

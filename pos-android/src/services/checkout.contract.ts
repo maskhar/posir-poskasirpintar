@@ -1,5 +1,5 @@
 import type { ModifierSnapshotItem, PaymentAllocation, Sale, SaleItem } from '@/db/types'
-import { computeReceiptSaleAmounts, hasCashierSession } from '@/services/checkoutRules'
+import { computeCheckoutAmounts, computeReceiptSaleAmounts, hasCashierSession, type CheckoutRuleSettings } from '@/services/checkoutRules'
 
 export interface CheckoutLine {
   readonly productId: string | null
@@ -28,6 +28,7 @@ export interface PaymentInput {
   readonly paymentMethod: string
   readonly paymentAllocations?: readonly PaymentAllocation[]
   readonly discount?: number
+  readonly checkoutPricing?: { discountMode: 'amount' | 'percentage'; discountValue: number; voucherCode?: string | null; settings: CheckoutRuleSettings; vouchers?: readonly { code: string; discount_type: 'amount' | 'percentage'; discount_value: number; min_subtotal: number; max_discount: number | null }[] }
   readonly sessionId?: string | null
   readonly customerName?: string | null
   readonly evidence?: PaymentEvidenceInput
@@ -51,6 +52,7 @@ export interface OpenBillLabelInput {
 export interface HoldOpenBillInput extends OpenBillLabelInput {
   readonly lines: readonly CheckoutLine[]
   readonly discount?: number
+  readonly checkoutPricing?: PaymentInput['checkoutPricing']
   readonly devicePrefix: string
   readonly deviceId: string
 }
@@ -58,6 +60,7 @@ export interface HoldOpenBillInput extends OpenBillLabelInput {
 export interface ReholdOpenBillInput extends OpenBillAccessInput, OpenBillLabelInput {
   readonly lines: readonly CheckoutLine[]
   readonly discount?: number
+  readonly checkoutPricing?: PaymentInput['checkoutPricing']
 }
 
 export interface CompleteOpenBillInput extends PaymentInput, OpenBillAccessInput {}
@@ -71,6 +74,14 @@ export interface SaleAmounts {
   readonly subtotal: number
   readonly discount: number
   readonly total: number
+  readonly voucherDiscount?: number
+  readonly tax?: number
+  readonly roundingAmount?: number
+  readonly discountMode?: 'amount' | 'percentage'
+  readonly discountValue?: number
+  readonly voucherCode?: string | null
+  readonly taxType?: 'ppn' | 'pb1' | null
+  readonly taxRateBps?: number
 }
 
 export type CheckoutErrorDetail =
@@ -139,6 +150,7 @@ function assertNever(value: never): never {
 export function saleAmounts(
   lines: readonly CheckoutLine[],
   requestedDiscount: number | undefined,
+  checkoutPricing?: PaymentInput['checkoutPricing'],
 ): SaleAmounts {
   if (lines.length === 0) throw new CheckoutError({ kind: 'empty-cart' })
   for (const line of lines) {
@@ -151,6 +163,10 @@ export function saleAmounts(
     }
   }
   try {
+    if (checkoutPricing) {
+      const voucher = checkoutPricing.vouchers?.find((item) => item.code === checkoutPricing.voucherCode) ?? null
+      return computeCheckoutAmounts(lines, { mode: checkoutPricing.discountMode, value: checkoutPricing.discountValue, voucher }, checkoutPricing.settings)
+    }
     return computeReceiptSaleAmounts(lines, requestedDiscount ?? 0)
   } catch (error) {
     throw new CheckoutError({
@@ -167,12 +183,14 @@ export function assertPayment(input: PaymentInput, total: number): void {
   if (input.paymentMethod.trim().length === 0) {
     throw new CheckoutError({ kind: 'invalid-input', reason: 'Metode pembayaran wajib diisi' })
   }
+  const enabled = input.checkoutPricing?.settings.payment_methods
+  const allowed = (method: string) => ['cash', 'qris', 'transfer', 'edc'].includes(method) && (!enabled || enabled[method as keyof typeof enabled])
   if (!Number.isSafeInteger(total) || total < 0 || input.paid < total) {
     throw new CheckoutError({ kind: 'invalid-input', reason: 'Pembayaran belum mencukupi total tagihan.' })
   }
   const allocations = input.paymentAllocations
   if (allocations === undefined) {
-    if (!['cash', 'qris', 'transfer', 'edc'].includes(input.paymentMethod)
+    if (!allowed(input.paymentMethod)
       || (input.paymentMethod !== 'cash' && input.paid !== total)
       || (input.evidence && (input.paymentMethod === 'cash'
         || input.evidence.photo.size === 0
@@ -183,7 +201,7 @@ export function assertPayment(input: PaymentInput, total: number): void {
     return
   }
   if (!Array.isArray(allocations) || allocations.length < 2 || allocations.length > 4 || input.paymentMethod !== 'mixed'
-    || allocations.some((item) => !['cash', 'qris', 'transfer', 'edc'].includes(item.method)
+    || allocations.some((item) => !allowed(item.method)
       || !Number.isSafeInteger(item.amount) || item.amount <= 0)
     || new Set(allocations.map((item) => item.method)).size !== allocations.length
     || allocations.reduce((sum, item) => sum + item.amount, 0) !== input.paid

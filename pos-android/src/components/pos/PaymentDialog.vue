@@ -41,12 +41,13 @@ const METHODS: Array<{ id: Method; label: string; icon: typeof Banknote }> = [
   { id: 'transfer', label: 'Transfer', icon: ArrowLeftRight },
   { id: 'edc', label: 'EDC', icon: CreditCard },
 ]
+const availableMethods = computed(() => METHODS.filter((item) => settings.checkoutSettings.payment_methods[item.id]))
 
 const method = ref<Method>('cash')
 const paid = ref(0)
 const mixed = ref(false)
 const amounts = ref<Record<Method, number>>({ cash: 0, qris: 0, transfer: 0, edc: 0 })
-const allocations = computed<PaymentAllocation[]>(() => METHODS
+const allocations = computed<PaymentAllocation[]>(() => availableMethods.value
   .filter((item) => amounts.value[item.id] > 0)
   .map((item) => ({ method: item.id, amount: amounts.value[item.id] })))
 const mixedPaid = computed(() => allocations.value.reduce((sum, item) => sum + item.amount, 0))
@@ -73,7 +74,7 @@ watch(
   () => props.open,
   (v) => {
     if (v) {
-      method.value = 'cash'
+      method.value = availableMethods.value[0]?.id ?? 'cash'
       paid.value = 0
       mixed.value = false
       amounts.value = { cash: 0, qris: 0, transfer: 0, edc: 0 }
@@ -165,7 +166,7 @@ function confirm() {
         <p class="mt-1 text-3xl font-bold text-primary">{{ formatRupiah(total) }}</p>
       </div>
 
-      <label class="flex min-h-12 items-center gap-3 rounded-xl border border-border px-3 text-sm font-medium">
+      <label v-if="availableMethods.length > 1" class="flex min-h-12 items-center gap-3 rounded-xl border border-border px-3 text-sm font-medium">
         <input v-model="mixed" type="checkbox" class="size-5 accent-primary" :disabled="busy" />
         Bagi pembayaran ke beberapa metode
       </label>
@@ -173,7 +174,7 @@ function confirm() {
       <!-- Metode -->
       <div v-if="!mixed" class="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <button
-          v-for="m in METHODS"
+          v-for="m in availableMethods"
           :key="m.id"
           type="button"
           class="flex min-h-12 flex-col items-center gap-1.5 rounded-xl border p-3 transition"
@@ -187,7 +188,7 @@ function confirm() {
 
       <div v-else class="space-y-3">
         <p class="text-sm font-medium">Nominal diterima per metode</p>
-        <label v-for="m in METHODS" :key="m.id" class="grid grid-cols-[90px_1fr] items-center gap-3 text-sm">
+        <label v-for="m in availableMethods" :key="m.id" class="grid grid-cols-[90px_1fr] items-center gap-3 text-sm">
           <span class="flex items-center gap-1"><component :is="m.icon" class="size-4" aria-hidden="true" />{{ m.label }}</span>
           <MoneyInput v-model="amounts[m.id]" :aria-label="`Nominal ${m.label}`" class="h-12" />
         </label>

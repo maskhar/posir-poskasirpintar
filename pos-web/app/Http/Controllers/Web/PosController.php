@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\CashflowCategory;
 use App\Models\CashflowEntry;
 use App\Models\CashierSession;
+use App\Models\DiscountVoucher;
 use App\Models\ModifierGroup;
 use App\Models\ModifierOption;
 use App\Models\Product;
@@ -20,12 +21,15 @@ use App\Models\User;
 use App\Models\Scopes\StoreScope;
 use App\Support\DisplayTime;
 use App\Support\MediaRef;
+use App\Support\PosCheckoutCalculator;
+use App\Support\StorePosSettingsData;
 use App\Support\SalePaymentAllocation;
 use App\Support\StoreContext;
 use App\Sync\SyncRejection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Models\StorePosSettings;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -89,6 +93,7 @@ class PosController extends Controller
             ])->values();
 
         return Inertia::render('Pos/Index', [
+            'fullscreen' => true,
             'store' => ['id' => (string) $store->id, 'name' => $store->name, 'role' => $membershipRole],
             'products' => $productRows,
             'modifier_groups' => [], // Product-specific groups are attached to each product.
@@ -99,6 +104,13 @@ class PosController extends Controller
             ] : null,
             'device_session_active' => $openSession !== null && $activeSession === null,
             'recent_sessions' => $recentSessions,
+            'checkout_settings' => app(StorePosSettingsData::class)->normalizeCheckoutSettings(
+                StorePosSettings::query()->where('store_id', $store->id)->value('checkout_settings')
+            ),
+            'active_vouchers' => DiscountVoucher::query()->where('store_id', $store->id)->where('active', true)->whereNull('deleted_at')
+                ->where(fn ($q) => $q->whereNull('starts_at')->orWhere('starts_at', '<=', DisplayTime::nowMs()))
+                ->where(fn ($q) => $q->whereNull('ends_at')->orWhere('ends_at', '>=', DisplayTime::nowMs()))
+                ->get(['code', 'name', 'discount_type', 'discount_value', 'min_subtotal', 'max_discount']),
         ]);
     }
 
@@ -153,8 +165,11 @@ class PosController extends Controller
             'payment_allocations' => ['required', 'array', 'min:1', 'max:4'],
             'payment_allocations.*.method' => ['required', 'in:cash,qris,transfer,edc', 'distinct'],
             'payment_allocations.*.amount' => ['required', 'integer', 'min:1'],
-            'discount' => ['required', 'integer', 'min:0'],
-            'tax' => ['required', 'integer', 'min:0', 'max:'.PHP_INT_MAX],
+            'discount' => ['sometimes', 'integer', 'min:0'],
+            'discount_mode' => ['sometimes', 'in:amount,percentage'],
+            'discount_value' => ['sometimes', 'integer', 'min:0'],
+            'voucher_code' => ['nullable', 'string', 'max:64'],
+            'tax' => ['sometimes', 'integer', 'min:0', 'max:'.PHP_INT_MAX],
             'idempotency_key' => ['required', 'uuid'],
         ]);
         foreach ($data['items'] as $index => $line) {
@@ -203,12 +218,31 @@ class PosController extends Controller
                 }
                 $subtotal += $line['line_total'];
             }
-            $discount = (int) $data['discount'];
-            $tax = (int) $data['tax'];
-            if ($discount > $subtotal || $subtotal > PHP_INT_MAX - $tax) {
-                throw ValidationException::withMessages(['discount' => 'Diskon atau pajak tidak valid untuk subtotal transaksi.']);
+            $posSettings = StorePosSettings::query()->firstOrCreate(['store_id' => $store->id]);
+            $checkoutSettings = app(StorePosSettingsData::class)->normalizeCheckoutSettings($posSettings->checkout_settings);
+            $methods = $checkoutSettings['payment_methods'];
+            foreach ($data['payment_allocations'] as $allocation) {
+                if (! ($methods[$allocation['method']] ?? false)) {
+                    throw ValidationException::withMessages(['payment_allocations' => 'Metode pembayaran ini dinonaktifkan oleh Owner.']);
+                }
             }
-            $total = $subtotal - $discount + $tax;
+            $mode = $data['discount_mode'] ?? 'amount';
+            $value = (int) ($data['discount_value'] ?? $data['discount']);
+            if (! isset($data['discount_mode']) && $value > $subtotal) {
+                throw ValidationException::withMessages(['discount' => 'Diskon nominal tidak boleh melebihi subtotal.']);
+            }
+            $voucher = null;
+            if (filled($data['voucher_code'] ?? null)) {
+                $now = DisplayTime::nowMs();
+                $normalizedVoucherCode = mb_strtoupper(trim($data['voucher_code']));
+                $voucher = DiscountVoucher::query()->where('store_id', $store->id)->whereNull('deleted_at')
+                    ->where('active', true)->whereRaw('upper(code) = ?', [$normalizedVoucherCode])
+                    ->where(fn ($q) => $q->whereNull('starts_at')->orWhere('starts_at', '<=', $now))
+                    ->where(fn ($q) => $q->whereNull('ends_at')->orWhere('ends_at', '>=', $now))->first();
+                if (! $voucher) throw ValidationException::withMessages(['voucher_code' => 'Voucher tidak ditemukan atau sudah tidak berlaku.']);
+            }
+            $calculated = app(PosCheckoutCalculator::class)->calculate($subtotal, $mode, $value, $checkoutSettings, $voucher?->toArray());
+            $discount = $calculated['discount']; $tax = $calculated['tax']; $total = $calculated['total'];
             $allocations = collect($data['payment_allocations'])->map(fn (array $allocation) => [
                 'method' => $allocation['method'], 'amount' => (int) $allocation['amount'],
             ])->values()->all();
@@ -239,6 +273,10 @@ class PosController extends Controller
             $saleAttributes = [
                 'session_id' => $session->id, 'number' => $number,
                 'subtotal' => $subtotal, 'discount' => $discount, 'tax' => $tax, 'total' => $total,
+                'discount_mode' => $calculated['discount_mode'], 'discount_value' => $calculated['discount_value'],
+                'voucher_code' => $calculated['voucher_code'], 'voucher_discount' => $calculated['voucher_discount'],
+                'tax_type' => $calculated['tax_type'], 'tax_rate_bps' => $calculated['tax_rate_bps'],
+                'rounding_amount' => $calculated['rounding_amount'],
                 'paid' => $paid, 'change_due' => $changeDue, 'payment_method' => $paymentMethod,
                 'payment_allocations' => $allocations, 'status' => 'completed', 'open_bill_label' => null,
                 'opened_at' => null, 'origin_device_id' => null, 'sold_at' => $soldAt,
@@ -266,6 +304,10 @@ class PosController extends Controller
                 'id' => $saleId, 'number' => $number, 'sold_at' => $soldAt,
                 'customer_name' => $saleAttributes['customer_name'], 'cashier_name' => $session->opened_by,
                 'subtotal' => $subtotal, 'discount' => $discount, 'tax' => $tax, 'total' => $total,
+                'discount_mode' => $calculated['discount_mode'], 'discount_value' => $calculated['discount_value'],
+                'voucher_code' => $calculated['voucher_code'], 'voucher_discount' => $calculated['voucher_discount'],
+                'tax_type' => $calculated['tax_type'], 'tax_rate_bps' => $calculated['tax_rate_bps'],
+                'rounding_amount' => $calculated['rounding_amount'],
                 'paid' => $paid, 'change_due' => $changeDue, 'payment_method' => $paymentMethod,
                 'payment_allocations' => $allocations,
                 'items' => array_map(fn (array $line) => [

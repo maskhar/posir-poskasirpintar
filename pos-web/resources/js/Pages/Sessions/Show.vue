@@ -271,6 +271,12 @@ function print(mode: 'receipt' | 'report') {
                     · {{ PAYMENT_LABELS[sale.payment_method] ?? sale.payment_method }}
                   </p>
                   <p v-if="sale.payment_method === 'mixed'" class="mt-1 text-xs font-medium text-ink-muted">{{ tenderDetails(sale) }}</p>
+                  <p v-if="sale.voucher_code || sale.discount || sale.tax || sale.rounding_amount" class="mt-1 text-xs text-ink-muted">
+                    <span v-if="sale.discount">Diskon {{ sale.discount_mode==='percentage'?`(${sale.discount_value}%)`:'' }} {{ formatRupiah(sale.discount) }}</span>
+                    <span v-if="sale.voucher_code"> · Voucher {{ sale.voucher_code }} −{{ formatRupiah(sale.voucher_discount) }}</span>
+                    <span v-if="sale.tax"> · {{ sale.tax_type?.toUpperCase() ?? 'Pajak' }} {{ formatRupiah(sale.tax) }}</span>
+                    <span v-if="sale.rounding_amount"> · Pembulatan {{ formatRupiah(sale.rounding_amount) }}</span>
+                  </p>
                 </div>
                 <div class="flex items-center gap-3">
                   <Badge :tone="sale.status === 'void' ? 'danger' : 'success'">{{ sale.status === 'void' ? 'Void' : 'Selesai' }}</Badge>

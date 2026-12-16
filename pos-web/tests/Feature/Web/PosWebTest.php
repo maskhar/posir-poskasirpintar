@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\DB;
 beforeEach(function (): void {
     $this->store = makeStore('Toko POS Web');
     $this->owner = makeMember($this->store, 'owner');
+    $this->store->forceFill(['owner_id' => $this->owner->id])->save();
     $this->cashier = makeMember($this->store, 'cashier');
 });
 
@@ -37,6 +38,24 @@ it('renders product-specific POS catalog only for current store members with pos
 
     $outsider = User::factory()->create();
     $this->actingAs($outsider)->get(route('pos.index'))->assertForbidden();
+});
+
+it('restricts checkout configuration and voucher management to the outlet owner', function (): void {
+    $this->actingAs($this->owner)->get(route('store.checkout-settings.edit'))->assertOk()
+        ->assertInertia(fn ($page) => $page->component('Store/CheckoutSettings'));
+    $this->actingAs($this->cashier)->get(route('store.checkout-settings.edit'))->assertForbidden();
+    $this->actingAs($this->cashier)->put(route('store.checkout-settings.update'), [])->assertForbidden();
+
+    $this->actingAs($this->owner)->post(route('store.vouchers.store'), [
+        'code' => ' summer10 ', 'name' => 'Promo Musim Panas', 'discount_type' => 'percentage',
+        'discount_value' => 10, 'min_subtotal' => 0, 'max_discount' => null,
+        'starts_at' => null, 'ends_at' => null, 'active' => true,
+    ])->assertRedirect();
+    $this->assertDatabaseHas('discount_vouchers', ['store_id' => $this->store->id, 'code' => 'SUMMER10']);
+    $this->actingAs($this->cashier)->post(route('store.vouchers.store'), [
+        'code' => 'NOPE', 'name' => 'Dilarang', 'discount_type' => 'amount',
+        'discount_value' => 1, 'min_subtotal' => 0, 'active' => true,
+    ])->assertForbidden();
 });
 
 it('keeps an Android-open session out of web checkout and tells cashier to continue on APK', function (): void {
@@ -91,6 +110,38 @@ it('opens and closes web sessions with explicit zero confirmation and server cas
     $this->assertDatabaseHas('cashier_sessions', [
         'id' => $sessionId, 'status' => 'closed', 'expected_cash' => 55000, 'counted_cash' => 55000, 'difference' => 0,
     ]);
+});
+
+it('calculates web checkout totals from outlet settings and ignores client tax amounts', function (): void {
+    $sessionId = openWebPosSession($this->owner, 50000, 'Kasir Uji');
+    $product = webProduct($this->store, $this->owner, ['name' => 'Menu Uji Pajak', 'price' => 10000, 'track_stock' => 0]);
+    \App\Models\StorePosSettings::query()->updateOrCreate(['store_id' => $this->store->id], [
+        'checkout_settings' => [
+            'tax_enabled' => true, 'tax_type' => 'ppn', 'tax_rate_bps' => 1100,
+            'rounding_enabled' => true, 'rounding_unit' => 100, 'rounding_mode' => 'up',
+            'payment_methods' => ['cash' => true, 'qris' => false, 'transfer' => true, 'edc' => false],
+        ],
+    ]);
+    \App\Models\DiscountVoucher::query()->create([
+        'id' => (string) Str::uuid(), 'store_id' => $this->store->id, 'code' => 'SAVE500', 'name' => 'Potongan Uji',
+        'discount_type' => 'amount', 'discount_value' => 500, 'min_subtotal' => 0, 'active' => true,
+        'starts_at' => now()->subMinute()->getTimestampMs(), 'ends_at' => now()->addMinute()->getTimestampMs(),
+    ]);
+    $this->actingAs($this->owner)->post(route('pos.checkout'), [
+        'cashier_session_id' => $sessionId,
+        'items' => [['product_id' => $product->id, 'qty' => 1]],
+        'payment_allocations' => [['method' => 'cash', 'amount' => 10000]],
+        'discount' => 0, 'discount_mode' => 'percentage', 'discount_value' => 10,
+        'voucher_code' => 'save500', 'tax' => 999999,
+        'idempotency_key' => (string) Str::uuid(),
+    ])->assertRedirect()->assertSessionHas('pos_receipt');
+    $sale = Sale::query()->where('session_id', $sessionId)->firstOrFail();
+    expect($sale->subtotal)->toBe(10000)
+        ->and($sale->discount)->toBe(1500)
+        ->and($sale->voucher_discount)->toBe(500)
+        ->and($sale->tax)->toBe(935)
+        ->and($sale->rounding_amount)->toBe(65)
+        ->and($sale->total)->toBe(9500);
 });
 
 it('rejects cross-store product/session checkout and insufficient stock without partial writes', function (): void {

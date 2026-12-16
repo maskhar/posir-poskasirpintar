@@ -27,7 +27,8 @@ class SaleExport implements Exporter
         return [
             'nomor', 'waktu', 'status', 'metode_bayar', 'alokasi_bayar', 'kasir_sesi',
             'produk', 'qty', 'harga_satuan', 'diskon_item', 'subtotal_item',
-            'subtotal_struk', 'diskon_struk', 'pajak', 'total_struk',
+            'subtotal_struk', 'mode_diskon', 'nilai_diskon', 'diskon_struk', 'kode_voucher', 'diskon_voucher',
+            'jenis_pajak', 'tarif_pajak_bps', 'pajak', 'pembulatan', 'total_struk',
         ];
     }
 
@@ -59,8 +60,15 @@ class SaleExport implements Exporter
 
             $footer = [
                 (int) $sale->subtotal,
+                $sale->discount_mode ?? 'amount',
+                (int) ($sale->discount_value ?? $sale->discount),
                 (int) $sale->discount,
+                $sale->voucher_code,
+                (int) ($sale->voucher_discount ?? 0),
+                $sale->tax_type,
+                (int) ($sale->tax_rate_bps ?? 0),
                 (int) $sale->tax,
+                (int) ($sale->rounding_amount ?? 0),
                 (int) $sale->total,
             ];
 

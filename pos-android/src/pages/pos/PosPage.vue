@@ -187,6 +187,16 @@ function checkoutLines() {
   }))
 }
 
+function checkoutPricing() {
+  return {
+    discountMode: cart.discountMode,
+    discountValue: cart.discountValue,
+    voucherCode: cart.voucherCode,
+    settings: settings.checkoutSettings,
+    vouchers: settings.activeVouchers,
+  }
+}
+
 function openManualItemForm() {
   manualName.value = ''
   manualPrice.value = 0
@@ -238,6 +248,7 @@ async function submitHold() {
         deviceId: settings.deviceId,
         lines: checkoutLines(),
         discount: cart.discount,
+        checkoutPricing: { ...checkoutPricing(), settings: { ...settings.checkoutSettings, tax_enabled: false, rounding_enabled: false } },
         label,
         customerName: cart.customerName,
       })
@@ -245,6 +256,7 @@ async function submitHold() {
       await sales.hold({
         lines: checkoutLines(),
         discount: cart.discount,
+        checkoutPricing: { ...checkoutPricing(), settings: { ...settings.checkoutSettings, tax_enabled: false, rounding_enabled: false } },
         devicePrefix: settings.devicePrefix || 'POS',
         deviceId: settings.deviceId,
         label,
@@ -301,7 +313,14 @@ function restoreOpenBill(result: CheckoutResult): boolean {
       id: result.sale.id,
       label: result.sale.open_bill_label ?? result.sale.number,
     },
-    snapshot: { lines, discount: Math.max(0, result.sale.discount - lines.reduce((sum, line) => sum + line.discount, 0)), customerName: result.sale.customer_name ?? '' },
+    snapshot: {
+      lines,
+      discount: 0,
+      discountMode: result.sale.discount_mode ?? 'amount',
+      discountValue: result.sale.discount_value ?? result.sale.discount,
+      voucherCode: result.sale.voucher_code ?? null,
+      customerName: result.sale.customer_name ?? '',
+    },
   })
   return true
 }
@@ -381,6 +400,7 @@ async function pay({ paid, paymentMethod, paymentAllocations, evidence }: { paid
       paymentMethod,
       ...(paymentAllocations ? { paymentAllocations } : {}),
       discount: cart.discount,
+      checkoutPricing: checkoutPricing(),
       sessionId: activeSessionId,
       customerName: cart.customerName,
       ...(evidence ? { evidence: { ...evidence, storeId: account.currentStoreId!, deviceId: settings.deviceId } } : {}),
@@ -614,6 +634,17 @@ function newTransaction() {
       </div>
       <div class="shrink-0 space-y-3 border-t border-border p-4">
         <div class="flex justify-between text-sm"><span class="text-muted-foreground">Subtotal</span><span>{{ formatRupiah(cart.subtotal) }}</span></div>
+        <div class="grid grid-cols-[110px_1fr] gap-2">
+          <select v-model="cart.discountMode" class="h-10 rounded-xl border border-border bg-background px-2 text-xs" aria-label="Jenis diskon"><option value="amount">Diskon Rp</option><option value="percentage">Diskon %</option></select>
+          <Input v-model.number="cart.discountValue" type="number" min="0" :max="cart.discountMode === 'percentage' ? 100 : undefined" aria-label="Nilai diskon" />
+        </div>
+        <select v-model="cart.voucherCode" class="h-10 w-full rounded-xl border border-border bg-background px-3 text-xs" aria-label="Voucher"><option :value="null">Tanpa voucher</option><option v-for="voucher in settings.activeVouchers" :key="voucher.code" :value="voucher.code">{{ voucher.name }} ({{ voucher.code }})</option></select>
+        <div v-if="cart.checkoutAmounts.discount || cart.checkoutAmounts.voucherDiscount" class="space-y-1 text-xs text-muted-foreground">
+          <div class="flex justify-between"><span>Diskon</span><span>-{{ formatRupiah(cart.checkoutAmounts.discount - cart.checkoutAmounts.voucherDiscount) }}</span></div>
+          <div v-if="cart.checkoutAmounts.voucherDiscount" class="flex justify-between"><span>Voucher {{ cart.checkoutAmounts.voucherCode }}</span><span>-{{ formatRupiah(cart.checkoutAmounts.voucherDiscount) }}</span></div>
+        </div>
+        <div v-if="settings.checkoutSettings.tax_enabled" class="flex justify-between text-xs text-muted-foreground"><span>{{ settings.checkoutSettings.tax_type.toUpperCase() }} ({{ (settings.checkoutSettings.tax_rate_bps / 100).toFixed(2) }}%)</span><span>{{ formatRupiah(cart.checkoutAmounts.tax) }}</span></div>
+        <div v-if="cart.checkoutAmounts.roundingAmount" class="flex justify-between text-xs text-muted-foreground"><span>Pembulatan</span><span>{{ formatRupiah(cart.checkoutAmounts.roundingAmount) }}</span></div>
         <div class="flex justify-between text-lg font-bold"><span>Total</span><span>{{ formatRupiah(cart.total) }}</span></div>
         <div class="grid grid-cols-2 gap-2">
           <Button variant="outline" :disabled="cart.isEmpty" @click="openHoldForm">{{ cart.activeOpenBillId ? 'Simpan' : 'Tahan' }}</Button>

@@ -75,6 +75,7 @@ export const useSyncStore = defineStore('sync', () => {
             await settings.applyCloudQris(cloudSettings.qris_payload, scopeVersion)
             await settings.applyCloudReceipt(cloudSettings.receipt_settings, scopeVersion)
             await settings.applyCloudReceiptLogo(cloudSettings.receipt_logo_url, scopeVersion)
+            await settings.applyCloudCheckout(cloudSettings.checkout_settings, cloudSettings.active_vouchers, scopeVersion)
           }
         }
       } catch { /* Settings sync is additive; data sync remains successful if unavailable. */ }

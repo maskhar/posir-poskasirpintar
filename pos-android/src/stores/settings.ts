@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import { getDb } from '@/db/sqlite'
 import { SettingsRepository } from '@/repositories/settings.repo'
 import { deviceUuid, devicePrefixOf } from '@/lib/uuid'
-import type { PosStoreSettings, StoreProfile } from '@/services/api/client'
+import type { PosCheckoutSettings, PosStoreSettings, PosVoucher, StoreProfile } from '@/services/api/client'
 
 type ReceiptLogoResponse = Pick<Response, 'ok' | 'blob'>
 
@@ -84,6 +84,8 @@ const KEYS = {
   receiptShowTax: 'receipt_show_tax',
   receiptCompact: 'receipt_compact',
   receiptOneLine: 'receipt_one_line',
+  checkoutSettings: 'checkout_settings',
+  activeVouchers: 'active_vouchers',
 } as const
 
 export const useSettingsStore = defineStore('settings', () => {
@@ -117,6 +119,13 @@ export const useSettingsStore = defineStore('settings', () => {
   const receiptShowPaymentMethod = ref(true)
   const receiptShowDiscount = ref(true)
   const receiptShowTax = ref(true)
+  const defaultCheckoutSettings: PosCheckoutSettings = {
+    tax_enabled: false, tax_type: 'ppn', tax_rate_bps: 1100,
+    rounding_enabled: false, rounding_unit: 100, rounding_mode: 'down',
+    payment_methods: { cash: true, qris: true, transfer: true, edc: true },
+  }
+  const checkoutSettings = ref<PosCheckoutSettings>({ ...defaultCheckoutSettings, payment_methods: { ...defaultCheckoutSettings.payment_methods } })
+  const activeVouchers = ref<PosVoucher[]>([])
 
   const hasPin = computed(() => !!pinHash.value)
   // Prefix pendek nomor struk, diturunkan dari device UUID (biar struk tetap ringkas).
@@ -162,6 +171,8 @@ export const useSettingsStore = defineStore('settings', () => {
     receiptShowPaymentMethod.value = all[KEYS.receiptShowPayment] !== '0'
     receiptShowDiscount.value = all[KEYS.receiptShowDiscount] !== '0'
     receiptShowTax.value = all[KEYS.receiptShowTax] !== '0'
+    try { checkoutSettings.value = normalizeCheckoutSettings(JSON.parse(all[KEYS.checkoutSettings] || 'null')) } catch { checkoutSettings.value = normalizeCheckoutSettings(null) }
+    try { activeVouchers.value = normalizeVouchers(JSON.parse(all[KEYS.activeVouchers] || '[]')) } catch { activeVouchers.value = [] }
     receiptCompact.value = all[KEYS.receiptCompact] === '1'
     receiptOneLine.value = all[KEYS.receiptOneLine] === '1'
     receiptShowBrand.value = all[KEYS.receiptShowBrand] !== '0'
@@ -186,7 +197,7 @@ export const useSettingsStore = defineStore('settings', () => {
         KEYS.receiptShowCashier, KEYS.receiptShowCustomer, KEYS.receiptShowPayment,
         KEYS.receiptShowDiscount, KEYS.receiptShowTax,
         KEYS.receiptCompact, KEYS.receiptOneLine, KEYS.receiptShowBrand,
-        KEYS.receiptLogo, KEYS.receiptLogoUrl] as const
+        KEYS.receiptLogo, KEYS.receiptLogoUrl, KEYS.checkoutSettings, KEYS.activeVouchers] as const
       const patch: Record<string, string> = {}
       if (fromStoreId) for (const key of scopedKeys) {
         const value = all[key]
@@ -197,7 +208,7 @@ export const useSettingsStore = defineStore('settings', () => {
       const scoped: Record<string, string> = {}
       for (const key of scopedKeys) {
         const value = target[`${key}:store:${toStoreId}`]
-        scoped[key] = value ?? (key === KEYS.storeName ? 'POSIR - POS Kasir Pintar' : '')
+        scoped[key] = value ?? (key === KEYS.storeName ? 'POSIR - POS Kasir Pintar' : key === KEYS.checkoutSettings ? JSON.stringify(normalizeCheckoutSettings(null)) : key === KEYS.activeVouchers ? '[]' : '')
       }
       await repo().setMany(scoped)
       storeName.value = scoped[KEYS.storeName]
@@ -221,6 +232,8 @@ export const useSettingsStore = defineStore('settings', () => {
       receiptOneLine.value = scoped[KEYS.receiptOneLine] === '1'
       receiptLogoUrl.value = target[`${KEYS.receiptLogoUrl}:store:${toStoreId}`] || null
       receiptLogo.value = target[`${KEYS.receiptLogo}:store:${toStoreId}`] || null
+      checkoutSettings.value = normalizeCheckoutSettings(JSON.parse(scoped[KEYS.checkoutSettings]))
+      activeVouchers.value = normalizeVouchers(JSON.parse(scoped[KEYS.activeVouchers]))
     })
   }
 
@@ -297,6 +310,39 @@ export const useSettingsStore = defineStore('settings', () => {
       })
       receiptLogoUrl.value = logo.url
       receiptLogo.value = logo.data
+    })
+    return result.applied
+  }
+
+  function normalizeCheckoutSettings(value: unknown): PosCheckoutSettings {
+    if (!value || typeof value !== 'object') return { ...defaultCheckoutSettings, payment_methods: { ...defaultCheckoutSettings.payment_methods } }
+    const raw = value as Partial<PosCheckoutSettings>
+    const methods = raw.payment_methods ?? defaultCheckoutSettings.payment_methods
+    const payment_methods = { cash: !!methods.cash, qris: !!methods.qris, transfer: !!methods.transfer, edc: !!methods.edc }
+    if (!Object.values(payment_methods).some(Boolean)) payment_methods.cash = true
+    return {
+      tax_enabled: !!raw.tax_enabled,
+      tax_type: raw.tax_type === 'pb1' ? 'pb1' : 'ppn',
+      tax_rate_bps: Number.isInteger(raw.tax_rate_bps) ? Math.max(0, Math.min(10000, raw.tax_rate_bps!)) : 1100,
+      rounding_enabled: !!raw.rounding_enabled,
+      rounding_unit: raw.rounding_unit === 10 ? 10 : 100,
+      rounding_mode: raw.rounding_mode === 'up' ? 'up' : 'down',
+      payment_methods,
+    }
+  }
+
+  function normalizeVouchers(value: unknown): PosVoucher[] {
+    if (!Array.isArray(value)) return []
+    return value.filter((item): item is PosVoucher => !!item && typeof item === 'object' && typeof item.code === 'string' && typeof item.name === 'string' && (item.discount_type === 'amount' || item.discount_type === 'percentage') && Number.isSafeInteger(item.discount_value) && item.discount_value >= 0 && Number.isSafeInteger(item.min_subtotal) && item.min_subtotal >= 0 && typeof item.active === 'boolean')
+  }
+
+  async function applyCloudCheckout(value: PosStoreSettings['checkout_settings'], vouchers: PosVoucher[] | undefined, expectedVersion = storeScopeVersion.value): Promise<boolean> {
+    const normalized = normalizeCheckoutSettings(value)
+    const voucherSnapshot = normalizeVouchers(vouchers ?? [])
+    const result = await scopeMutations.apply(expectedVersion, () => storeScopeVersion.value, async () => {
+      await repo().setMany({ [KEYS.checkoutSettings]: JSON.stringify(normalized), [KEYS.activeVouchers]: JSON.stringify(voucherSnapshot) })
+      checkoutSettings.value = normalized
+      activeVouchers.value = voucherSnapshot
     })
     return result.applied
   }
@@ -432,6 +478,8 @@ export const useSettingsStore = defineStore('settings', () => {
     splashBg,
     qrisPayload,
     qrisDynamic,
+    checkoutSettings,
+    activeVouchers,
     storeScopeVersion,
     receiptLogo,
     receiptHeader,
@@ -460,6 +508,7 @@ export const useSettingsStore = defineStore('settings', () => {
     applyCloudStoreProfile,
     applyCloudReceipt,
     applyCloudReceiptLogo,
+    applyCloudCheckout,
     receiptLogoUrl,
     cloudReceiptSettings,
     setLoginEnabled,

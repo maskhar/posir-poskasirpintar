@@ -1,7 +1,7 @@
 {
   "name": "carubra-pos",
   "private": true,
-  "version": "0.3.39",
+  "version": "0.3.40",
   "type": "module",
   "scripts": {
     "copy:wasm": "node -e \"require('fs').copyFileSync('node_modules/sql.js/dist/sql-wasm.wasm','public/assets/sql-wasm.wasm')\"",

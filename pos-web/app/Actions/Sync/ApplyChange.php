@@ -301,7 +301,7 @@ class ApplyChange
                 || (int) $item->line_total !== (((int) $item->price_snapshot + (int) $item->modifier_total_snapshot) * (int) $item->qty - (int) $item->discount)
                 || (int) $item->line_total < 0)
             || (int) $items->sum('line_total') !== (int) $sale->subtotal
-            || (int) $sale->subtotal - (int) $sale->discount + (int) $sale->tax !== (int) $sale->total) {
+            || (int) $sale->subtotal - (int) $sale->discount + (int) $sale->tax + (int) ($sale->rounding_amount ?? 0) !== (int) $sale->total) {
             throw new SyncRejection(RejectReason::InvalidPayload);
         }
 

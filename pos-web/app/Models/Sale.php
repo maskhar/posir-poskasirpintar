@@ -16,7 +16,11 @@ class Sale extends SyncModel
         return array_merge(parent::casts(), [
             'subtotal' => 'integer',
             'discount' => 'integer',
+            'discount_value' => 'integer',
+            'voucher_discount' => 'integer',
             'tax' => 'integer',
+            'tax_rate_bps' => 'integer',
+            'rounding_amount' => 'integer',
             'total' => 'integer',
             'paid' => 'integer',
             'change_due' => 'integer',

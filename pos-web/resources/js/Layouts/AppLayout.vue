@@ -19,6 +19,7 @@ import {
   Store as StoreIcon,
   ReceiptText,
   ShoppingCart,
+  Settings2,
   SlidersHorizontal,
   Wallet,
   X,
@@ -55,6 +56,7 @@ const ALL_NAV = [
   },
   { name: 'store.edit', label: 'Outlet & Toko', icon: StoreIcon, ownerOnly: true },
   { name: 'store.receipt-settings.edit', label: 'Struk & QRIS', icon: ReceiptText, ownerOnly: true },
+  { name: 'store.checkout-settings.edit', label: 'Pengaturan POS', icon: Settings2, ownerOnly: true },
 ]
 
 /*

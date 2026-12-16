@@ -4,11 +4,53 @@ import {
   CHECKOUT_LEASE_MS,
   PAYMENT_EVIDENCE_MAX_BYTES,
   computeReceiptSaleAmounts,
+  computeCheckoutAmounts,
   hasCashierSession,
   isLeaseFresh,
   shouldBlockOfflineStock,
   validateEvidenceMetadata,
 } from '../src/services/checkoutRules.ts'
+
+test('diskon lalu voucher, pajak, lalu pembulatan mengikuti pengaturan outlet', () => {
+  const result = computeCheckoutAmounts([{ price: 10_000, qty: 1 }], {
+    mode: 'percentage', value: 10,
+    voucher: { code: 'HEMAT', discount_type: 'amount', discount_value: 500, min_subtotal: 10_000, max_discount: null },
+  }, { tax_enabled: true, tax_type: 'ppn', tax_rate_bps: 1100, rounding_enabled: true, rounding_unit: 100, rounding_mode: 'up' })
+  assert.equal(result.discount, 1_500)
+  assert.equal(result.tax, 935)
+  assert.equal(result.totalBeforeRounding, 9_435)
+  assert.equal(result.roundingAmount, 65)
+  assert.equal(result.total, 9_500)
+})
+
+test('voucher tidak dipakai bila subtotal minimum tidak tercapai; pajak nonaktif tetap nol', () => {
+  const result = computeCheckoutAmounts([{ price: 5_000, qty: 1 }], {
+    mode: 'amount', value: 0,
+    voucher: { code: 'MIN', discount_type: 'amount', discount_value: 1_000, min_subtotal: 10_000, max_discount: null },
+  }, { tax_enabled: false, tax_type: 'pb1', tax_rate_bps: 1000, rounding_enabled: false, rounding_unit: 10, rounding_mode: 'down' })
+  assert.equal(result.voucherCode, null)
+  assert.equal(result.tax, 0)
+  assert.equal(result.total, 5_000)
+})
+
+test('voucher kedaluwarsa tidak dapat dipilih pada waktu checkout lokal', () => {
+  const result = computeCheckoutAmounts([{ price: 20_000, qty: 1 }], {
+    mode: 'amount', value: 0,
+    voucher: { code: 'OFFLINE', discount_type: 'amount', discount_value: 2_000, min_subtotal: 0, max_discount: null, ends_at: 1, active: true },
+  }, { tax_enabled: false, tax_type: 'ppn', tax_rate_bps: 1100, rounding_enabled: false, rounding_unit: 100, rounding_mode: 'down' })
+  assert.equal(result.voucherCode, null)
+  assert.equal(result.voucherDiscount, 0)
+  assert.equal(result.total, 20_000)
+})
+
+test('persentase checkout besar tetap presisi tanpa overflow antara', () => {
+  const result = computeCheckoutAmounts([{ price: 8_000_000_000_000_000, qty: 1 }], {
+    mode: 'percentage', value: 10,
+  }, { tax_enabled: true, tax_type: 'ppn', tax_rate_bps: 1100, rounding_enabled: false, rounding_unit: 100, rounding_mode: 'down' })
+  assert.equal(result.discount, 800_000_000_000_000)
+  assert.equal(result.tax, 792_000_000_000_000)
+  assert.equal(result.total, 7_992_000_000_000_000)
+})
 
 test('pembayaran wajib punya sesi kasir aktif', () => {
   assert.equal(hasCashierSession(undefined), false)

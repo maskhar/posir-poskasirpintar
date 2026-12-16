@@ -68,7 +68,7 @@ class AdminStoreDataController extends Controller
 
         $paymentTotals = [];
         $daily = [];
-        (clone $salesQuery)->where('status', 'completed')->select(['sold_at', 'total', 'payment_method', 'payment_allocations', 'change_due'])
+        (clone $salesQuery)->where('status', 'completed')->select(['sold_at', 'total', 'payment_method', 'payment_allocations', 'change_due', 'discount', 'voucher_discount', 'tax', 'rounding_amount'])
             ->orderBy('sold_at')->cursor()->each(function ($sale) use (&$paymentTotals, &$daily): void {
                 $day = DisplayTime::dayKey((int) $sale->sold_at);
                 $daily[$day] ??= ['date' => $day, 'transactions' => 0, 'revenue' => 0];
@@ -95,7 +95,7 @@ class AdminStoreDataController extends Controller
 
         $sales = (clone $salesQuery)->orderByDesc('sold_at')->paginate(25, [
             'id', 'number', 'customer_name', 'status', 'payment_method', 'payment_allocations',
-            'subtotal', 'discount', 'tax', 'total', 'paid', 'change_due', 'sold_at', 'session_id', 'void_reason', 'voided_at',
+            'subtotal', 'discount_mode', 'discount_value', 'discount', 'voucher_code', 'voucher_discount', 'tax_type', 'tax_rate_bps', 'tax', 'rounding_amount', 'total', 'paid', 'change_due', 'sold_at', 'session_id', 'void_reason', 'voided_at',
         ])->withQueryString();
 
         return response()->json([
@@ -114,7 +114,7 @@ class AdminStoreDataController extends Controller
         $tables = [
             'categories', 'products', 'media', 'modifier_groups', 'modifier_options', 'product_modifier_groups',
             'cashier_sessions', 'sales', 'sale_items', 'cashflow_categories', 'cashflow_entries',
-            'sale_voids', 'sale_void_approval_requests', 'sale_refunds',
+            'sale_voids', 'sale_void_approval_requests', 'sale_refunds', 'discount_vouchers',
             'cashier_sale_stock_movements', 'cashier_stock_conflicts', 'store_pos_settings', 'store_user',
             'sync_accepted_envelopes', 'legacy_sync_previews',
         ];

@@ -54,7 +54,7 @@ export class CheckoutService {
   async checkout(input: CheckoutInput): Promise<CheckoutResult> {
     try { await assertValidModifiersForSale(this.db, input.lines) }
     catch (error) { throw new CheckoutError({ kind: 'invalid-input', reason: error instanceof Error ? error.message : 'Variasi produk belum valid.' }) }
-    const amounts = saleAmounts(input.lines, input.discount)
+    const amounts = saleAmounts(input.lines, input.discount, input.checkoutPricing)
     assertPayment(input, amounts.total)
     assertCashierSession(input)
     if (input.devicePrefix.trim().length === 0) {
@@ -75,7 +75,14 @@ export class CheckoutService {
         number: await sales.nextNumber(input.devicePrefix, occurredAt),
         subtotal: amounts.subtotal,
         discount: amounts.discount,
-        tax: 0,
+        discount_mode: amounts.discountMode ?? 'amount',
+        discount_value: amounts.discountValue ?? input.discount ?? 0,
+        voucher_code: amounts.voucherCode ?? null,
+        voucher_discount: amounts.voucherDiscount ?? 0,
+        tax: amounts.tax ?? 0,
+        tax_type: amounts.taxType ?? null,
+        tax_rate_bps: amounts.taxRateBps ?? 0,
+        rounding_amount: amounts.roundingAmount ?? 0,
         total: amounts.total,
         paid: input.paid,
         change_due: Math.max(0, input.paid - amounts.total),

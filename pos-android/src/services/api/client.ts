@@ -137,6 +137,31 @@ export interface PosStoreSettings {
   qris_payload: string | null
   qris_image_url: string | null
   receipt_logo_url: string | null
+  checkout_settings?: PosCheckoutSettings
+  active_vouchers?: PosVoucher[]
+}
+
+export interface PosCheckoutSettings {
+  tax_enabled: boolean
+  tax_type: 'ppn' | 'pb1'
+  /** Basis points: 1100 = 11%, 1000 = 10%. */
+  tax_rate_bps: number
+  rounding_enabled: boolean
+  rounding_unit: 10 | 100
+  rounding_mode: 'up' | 'down'
+  payment_methods: { cash: boolean; qris: boolean; transfer: boolean; edc: boolean }
+}
+
+export interface PosVoucher {
+  code: string
+  name: string
+  discount_type: 'amount' | 'percentage'
+  discount_value: number
+  min_subtotal: number
+  max_discount: number | null
+  starts_at: number | null
+  ends_at: number | null
+  active: boolean
 }
 
 export interface StoreProfile {
@@ -537,7 +562,7 @@ export class ApiClient {
   }
 
   updatePosSettings(
-    input: { receipt_settings?: Partial<PosStoreSettings['receipt_settings']>; qris_payload?: string | null },
+    input: { receipt_settings?: Partial<PosStoreSettings['receipt_settings']>; qris_payload?: string | null; checkout_settings?: PosCheckoutSettings },
     storeId?: string | number | null,
   ): Promise<PosStoreSettings> {
     return this.request('POST', '/pos/settings', input, { storeId })

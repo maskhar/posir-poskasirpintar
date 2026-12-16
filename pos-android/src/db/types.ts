@@ -120,7 +120,14 @@ export interface Sale extends SyncEntity {
   number: string
   subtotal: number
   discount: number
+  discount_mode?: 'amount' | 'percentage'
+  discount_value?: number
+  voucher_code?: string | null
+  voucher_discount?: number
   tax: number
+  tax_type?: 'ppn' | 'pb1' | null
+  tax_rate_bps?: number
+  rounding_amount?: number
   total: number
   paid: number
   change_due: number

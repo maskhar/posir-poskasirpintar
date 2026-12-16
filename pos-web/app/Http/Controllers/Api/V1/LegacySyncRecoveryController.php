@@ -519,7 +519,12 @@ class LegacySyncRecoveryController extends Controller
                     continue;
                 }
                 if (array_key_exists('default', $metadata ?? []) && $metadata['default'] !== null) {
-                    $probe->forceFill([$column => $metadata['default']]);
+                    $default = $metadata['default'];
+                    if (is_string($default) && strlen($default) >= 2
+                        && $default[0] === "'" && str_ends_with($default, "'")) {
+                        $default = str_replace("''", "'", substr($default, 1, -1));
+                    }
+                    $probe->forceFill([$column => $default]);
                     if ($this->canonicalValue($probe->getAttribute($column))
                         === $this->canonicalValue($stored)) {
                         continue;

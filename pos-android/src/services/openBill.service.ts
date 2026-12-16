@@ -59,7 +59,7 @@ export class OpenBillService {
 
   async hold(input: HoldOpenBillInput): Promise<CheckoutResult> {
     await assertValidModifiersForSale(this.db, input.lines)
-    const amounts = saleAmounts(input.lines, input.discount)
+    const amounts = saleAmounts(input.lines, input.discount, input.checkoutPricing)
     assertDeviceId(input.deviceId)
     if (input.devicePrefix.trim().length === 0) {
       throw new CheckoutError({ kind: 'invalid-input', reason: 'Prefix perangkat wajib diisi' })
@@ -72,7 +72,14 @@ export class OpenBillService {
         number: await sales.nextNumber(input.devicePrefix, openedAt),
         subtotal: amounts.subtotal,
         discount: amounts.discount,
-        tax: 0,
+        discount_mode: amounts.discountMode ?? 'amount',
+        discount_value: amounts.discountValue ?? input.discount ?? 0,
+        voucher_code: amounts.voucherCode ?? null,
+        voucher_discount: amounts.voucherDiscount ?? 0,
+        tax: amounts.tax ?? 0,
+        tax_type: amounts.taxType ?? null,
+        tax_rate_bps: amounts.taxRateBps ?? 0,
+        rounding_amount: amounts.roundingAmount ?? 0,
         total: amounts.total,
         paid: 0,
         change_due: 0,
@@ -113,7 +120,7 @@ export class OpenBillService {
 
   async rehold(input: ReholdOpenBillInput): Promise<CheckoutResult> {
     await assertValidModifiersForSale(this.db, input.lines)
-    const amounts = saleAmounts(input.lines, input.discount)
+    const amounts = saleAmounts(input.lines, input.discount, input.checkoutPricing)
     assertDeviceId(input.deviceId)
     const result = await this.db.transaction(async (tx) => {
       const sales = new SaleRepository(tx)
@@ -122,7 +129,14 @@ export class OpenBillService {
       const updated = await sales.update(sale.id, {
         subtotal: amounts.subtotal,
         discount: amounts.discount,
-        tax: 0,
+        discount_mode: amounts.discountMode ?? 'amount',
+        discount_value: amounts.discountValue ?? input.discount ?? 0,
+        voucher_code: amounts.voucherCode ?? null,
+        voucher_discount: amounts.voucherDiscount ?? 0,
+        tax: amounts.tax ?? 0,
+        tax_type: amounts.taxType ?? null,
+        tax_rate_bps: amounts.taxRateBps ?? 0,
+        rounding_amount: amounts.roundingAmount ?? 0,
         total: amounts.total,
         open_bill_label: openBillLabel(sale, input),
         customer_name: resolvedOpenBillCustomerName(input.customerName, sale.customer_name),
@@ -149,7 +163,7 @@ export class OpenBillService {
 
   async complete(input: CompleteOpenBillInput): Promise<CheckoutResult> {
     await assertValidModifiersForSale(this.db, input.lines)
-    const amounts = saleAmounts(input.lines, input.discount)
+    const amounts = saleAmounts(input.lines, input.discount, input.checkoutPricing)
     assertPayment(input, amounts.total)
     assertCashierSession(input)
     assertDeviceId(input.deviceId)
@@ -169,7 +183,14 @@ export class OpenBillService {
         session_id: input.sessionId ?? null,
         subtotal: amounts.subtotal,
         discount: amounts.discount,
-        tax: 0,
+        discount_mode: amounts.discountMode ?? 'amount',
+        discount_value: amounts.discountValue ?? input.discount ?? 0,
+        voucher_code: amounts.voucherCode ?? null,
+        voucher_discount: amounts.voucherDiscount ?? 0,
+        tax: amounts.tax ?? 0,
+        tax_type: amounts.taxType ?? null,
+        tax_rate_bps: amounts.taxRateBps ?? 0,
+        rounding_amount: amounts.roundingAmount ?? 0,
         total: amounts.total,
         paid: input.paid,
         change_due: Math.max(0, input.paid - amounts.total),

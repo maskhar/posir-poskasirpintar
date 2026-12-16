@@ -379,6 +379,21 @@ const migrations: Migration[] = [
       await db.execute('CREATE INDEX IF NOT EXISTS idx_outbox_source_status ON outbox(source_store_id, status, created_at);')
     },
   },
+  {
+    version: 14,
+    name: 'sale-checkout-pricing-snapshots',
+    up: async (db) => {
+      await db.execute(`
+        ALTER TABLE sales ADD COLUMN discount_mode TEXT NOT NULL DEFAULT 'amount';
+        ALTER TABLE sales ADD COLUMN discount_value INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE sales ADD COLUMN voucher_code TEXT;
+        ALTER TABLE sales ADD COLUMN voucher_discount INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE sales ADD COLUMN tax_type TEXT;
+        ALTER TABLE sales ADD COLUMN tax_rate_bps INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE sales ADD COLUMN rounding_amount INTEGER NOT NULL DEFAULT 0;
+      `)
+    },
+  },
 ]
 
 /** Jalanin migrasi yang belum di-apply, berurutan, tiap satu dalam transaksi. */

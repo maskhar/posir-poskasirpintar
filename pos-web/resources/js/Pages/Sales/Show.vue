@@ -208,10 +208,12 @@ const approvalLabel = computed(() => {
             <dt class="text-ink-muted">Diskon</dt>
             <dd class="text-ink tabular-nums">−{{ formatRupiah(sale.discount) }}</dd>
           </div>
+          <div v-if="sale.voucher_code" class="flex justify-between gap-3"><dt class="text-ink-muted">Voucher {{ sale.voucher_code }}</dt><dd class="text-ink tabular-nums">−{{ formatRupiah(sale.voucher_discount) }}</dd></div>
           <div v-if="sale.tax" class="flex justify-between gap-3">
-            <dt class="text-ink-muted">Pajak</dt>
+            <dt class="text-ink-muted">{{ sale.tax_type ? sale.tax_type.toUpperCase() : 'Pajak' }} <span v-if="sale.tax_rate_bps">({{ (sale.tax_rate_bps/100).toFixed(2) }}%)</span></dt>
             <dd class="text-ink tabular-nums">{{ formatRupiah(sale.tax) }}</dd>
           </div>
+          <div v-if="sale.rounding_amount" class="flex justify-between gap-3"><dt class="text-ink-muted">Pembulatan</dt><dd class="text-ink tabular-nums">{{ formatRupiah(sale.rounding_amount) }}</dd></div>
           <div class="flex justify-between gap-3 border-t border-border pt-2">
             <dt class="font-medium text-ink">Total</dt>
             <dd class="text-base font-semibold text-ink tabular-nums">{{ formatRupiah(sale.total) }}</dd>

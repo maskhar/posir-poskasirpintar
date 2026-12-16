@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useForm, usePage } from '@inertiajs/vue3'
 import { ImageOff, Minus, Plus, Search, ShoppingCart, Trash2 } from '@lucide/vue'
-import AppLayout from '@/Layouts/AppLayout.vue'
+import { Head } from '@inertiajs/vue3'
 import Button from '@/Components/ui/Button.vue'
 import Card from '@/Components/ui/Card.vue'
 import Badge from '@/Components/ui/Badge.vue'
@@ -24,6 +24,13 @@ interface PosReceipt {
   subtotal: number
   discount: number
   tax: number
+  discount_mode?: 'amount'|'percentage'
+  discount_value?: number
+  voucher_code?: string|null
+  voucher_discount?: number
+  tax_type?: string|null
+  tax_rate_bps?: number
+  rounding_amount?: number
   total: number
   paid: number
   change_due: number
@@ -43,6 +50,8 @@ interface PosItem {
 
 const props = withDefaults(defineProps<{
   store: { id: string | number; name: string }
+  checkout_settings: { tax_enabled:boolean; tax_type:'ppn'|'pb1'; tax_rate_bps:number; rounding_enabled:boolean; rounding_unit:number; rounding_mode:'up'|'down'; payment_methods:Record<string,boolean> }
+  active_vouchers: Array<{code:string;name:string;discount_type:'amount'|'percentage';discount_value:number;min_subtotal:number;max_discount:number|null}>
   products: Product[]
   active_session: null | { id: string; cashier_name: string | null; opening_cash: number; expected_cash: number; opened_at: number }
   device_session_active?: boolean | null
@@ -54,8 +63,10 @@ const posFlash = computed(() => page.props.flash as SharedProps['flash'] & { pos
 const query = ref('')
 const cart = ref<PosItem[]>([])
 const customerName = ref('')
-const discount = ref(0)
-const tax = ref(0)
+const discountValue = ref(0)
+const discountMode = ref<'amount'|'percentage'>('amount')
+const voucherCode = ref('')
+const defaultPayment = computed(() => ['cash','qris','transfer','edc'].find(method=>props.checkout_settings.payment_methods[method]) ?? 'cash')
 const paymentRows = ref<Array<{ method: string; amount: number }>>([{ method: 'cash', amount: 0 }])
 const openDialog = ref(false)
 const closeDialog = ref(false)
@@ -73,7 +84,7 @@ const openForm = useForm({ opening_cash: 0, cashier_name: '', confirm_zero_openi
 const checkoutIdempotencyKey = ref(crypto.randomUUID())
 const checkoutForm = useForm({
   cashier_session_id: '', customer_name: '', items: [] as CheckoutItem[],
-  payment_allocations: [] as Array<{ method: string; amount: number }>, discount: 0, tax: 0, idempotency_key: '',
+  payment_allocations: [] as Array<{ method: string; amount: number }>, discount: 0, discount_mode:'amount' as 'amount'|'percentage', discount_value:0, voucher_code:'', idempotency_key: '',
 })
 const closeForm = useForm({ cashier_session_id: '', counted_cash: 0, confirm_close: true })
 
@@ -89,7 +100,14 @@ const visibleProducts = computed(() => {
   return props.products.filter((product) => !needle || `${product.name} ${product.sku ?? ''}`.toLocaleLowerCase().includes(needle))
 })
 const subtotal = computed(() => cart.value.reduce((sum, item) => sum + item.price * item.qty, 0))
-const total = computed(() => Math.max(0, subtotal.value - Math.max(0, Number(discount.value) || 0) + Math.max(0, Number(tax.value) || 0)))
+function safePercent(amount:number, rate:number, denominator=100, halfUp=false): number { if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(rate) || amount < 0 || rate < 0) return 0; const whole=Math.floor(amount/denominator)*rate; const remainder=(amount%denominator)*rate; return whole + Math.floor((remainder+(halfUp?denominator/2:0))/denominator) }
+const manualDiscount = computed(() => discountMode.value === 'percentage' ? safePercent(subtotal.value, Math.min(100, Math.max(0, Number(discountValue.value)||0))) : Math.min(subtotal.value, Math.max(0, Number(discountValue.value)||0)))
+const selectedVoucher = computed(() => props.active_vouchers.find(v => v.code.toUpperCase() === voucherCode.value.trim().toUpperCase()) ?? null)
+const voucherDiscount = computed(() => { const v=selectedVoucher.value; if (!v || subtotal.value < v.min_subtotal) return 0; const base=Math.max(0,subtotal.value-manualDiscount.value); const raw=v.discount_type==='percentage'?safePercent(base,v.discount_value):Math.min(base,v.discount_value); return v.max_discount ? Math.min(raw,v.max_discount) : raw })
+const netSubtotal = computed(() => Math.max(0, subtotal.value-manualDiscount.value-voucherDiscount.value))
+const tax = computed(() => props.checkout_settings.tax_enabled ? safePercent(netSubtotal.value, props.checkout_settings.tax_rate_bps, 10000, true) : 0)
+const rounding = computed(() => { if (!props.checkout_settings.rounding_enabled) return 0; const unit=props.checkout_settings.rounding_unit; const rem=(netSubtotal.value+tax.value)%unit; return !rem?0:props.checkout_settings.rounding_mode==='up'?unit-rem:-rem })
+const total = computed(() => netSubtotal.value+tax.value+rounding.value)
 const paid = computed(() => paymentRows.value.reduce((sum, row) => sum + Math.max(0, Number(row.amount) || 0), 0))
 const changeDue = computed(() => Math.max(0, paid.value - total.value))
 const cashPaid = computed(() => paymentRows.value.filter((row) => row.method === 'cash').reduce((sum, row) => sum + Math.max(0, Number(row.amount) || 0), 0))
@@ -99,6 +117,7 @@ const hasDuplicateMethods = computed(() => {
   const used = paymentRows.value.filter((row) => Number(row.amount) > 0).map((row) => row.method)
   return new Set(used).size !== used.length
 })
+watch(defaultPayment, (method) => { if (paymentRows.value.length === 1 && !props.checkout_settings.payment_methods[paymentRows.value[0].method]) paymentRows.value[0].method = method }, { immediate: true })
 const canCheckout = computed(() => !!props.active_session && !deviceSessionBlocksWeb.value && cart.value.length > 0 && total.value > 0 && paid.value >= total.value && changeDue.value <= cashPaid.value && !hasDuplicateMethods.value)
 
 watch(total, (value) => {
@@ -169,7 +188,7 @@ function updateQty(item: PosItem, amount: number) {
 
 function addPaymentRow() {
   if (checkoutForm.processing) return
-  const method = ['cash', 'qris', 'transfer', 'edc'].find((value) => !paymentRows.value.some((row) => row.method === value))
+  const method = ['cash', 'qris', 'transfer', 'edc'].find((value) => props.checkout_settings.payment_methods[value] && !paymentRows.value.some((row) => row.method === value))
   if (method) paymentRows.value.push({ method, amount: 0 })
 }
 function removePaymentRow(index: number) { if (!checkoutForm.processing && paymentRows.value.length > 1) paymentRows.value.splice(index, 1) }
@@ -202,10 +221,12 @@ function submitSale() {
     ...(item.modifier_option_ids.length ? { modifier_option_ids: item.modifier_option_ids } : {}),
   }))
   checkoutForm.payment_allocations = paymentRows.value.filter((row) => Number(row.amount) > 0).map((row) => ({ method: row.method, amount: Number(row.amount) }))
-  checkoutForm.discount = Number(discount.value) || 0
-  checkoutForm.tax = Number(tax.value) || 0
+  checkoutForm.discount = manualDiscount.value + voucherDiscount.value
+  checkoutForm.discount_mode = discountMode.value
+  checkoutForm.discount_value = Number(discountValue.value) || 0
+  checkoutForm.voucher_code = voucherCode.value.trim()
   checkoutForm.idempotency_key = checkoutIdempotencyKey.value
-  checkoutForm.post(route('pos.checkout'), { preserveScroll: true, onSuccess: () => { cart.value = []; customerName.value = ''; discount.value = 0; tax.value = 0; paymentRows.value = [{ method: 'cash', amount: 0 }]; checkoutIdempotencyKey.value = crypto.randomUUID() } })
+  checkoutForm.post(route('pos.checkout'), { preserveScroll: true, onSuccess: () => { cart.value = []; customerName.value = ''; discountValue.value = 0; voucherCode.value=''; paymentRows.value = [{ method: defaultPayment.value, amount: 0 }]; checkoutIdempotencyKey.value = crypto.randomUUID() } })
 }
 
 function closeRegister() {
@@ -219,13 +240,10 @@ function dismissReceipt() { receiptDialog.value = false; receipt.value = null }
 </script>
 
 <template>
-  <AppLayout title="Kasir Web" :subtitle="`Outlet ${store.name} · transaksi tercatat ke akun dan outlet yang sama`">
-    <template #actions>
-      <Badge :tone="active_session ? 'success' : 'warning'">{{ active_session ? 'Kasir terbuka' : 'Kasir belum dibuka' }}</Badge>
-      <Button v-if="active_session" variant="outline" size="sm" :disabled="checkoutForm.processing" @click="closeDialog = true">Tutup kasir</Button>
-      <Button v-else size="sm" :disabled="deviceSessionBlocksWeb" @click="openDialog = true">{{ deviceSessionBlocksWeb ? 'Sesi aktif di APK' : 'Buka kasir' }}</Button>
-    </template>
-
+  <Head title="Kasir POSIR" />
+  <div class="min-h-screen bg-surface">
+    <header class="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-surface-raised px-4"><a :href="route('dashboard')" class="text-sm font-semibold text-ink">← Dashboard</a><span class="text-sm text-ink-muted">{{ store.name }} · Kasir</span><div class="flex items-center gap-2"><Badge :tone="active_session?'success':'warning'">{{ active_session?'Sesi aktif':'Belum buka' }}</Badge><Button v-if="active_session" size="sm" variant="outline" @click="closeDialog=true">Tutup kasir</Button><Button v-else size="sm" :disabled="deviceSessionBlocksWeb" @click="openDialog=true">{{ deviceSessionBlocksWeb?'Sesi aktif di APK':'Buka kasir' }}</Button></div></header>
+    <main class="p-3 sm:p-5">
     <div v-if="deviceSessionBlocksWeb && !active_session" role="status" class="mb-4 rounded-2xl border border-warning/40 bg-warning/5 p-4 text-sm text-ink">
       <p class="font-semibold">Sesi kasir sedang aktif di aplikasi Android.</p>
       <p class="mt-1 text-ink-muted">Kasir Web tidak bisa membuka sesi atau menerima transaksi sampai sesi Android ditutup. Ini mencegah sesi kasir tumpang tindih pada outlet ini.</p>
@@ -242,7 +260,7 @@ function dismissReceipt() { receiptDialog.value = false; receipt.value = null }
         </div>
         <EmptyState v-if="!visibleProducts.length" :icon="ShoppingCart" title="Produk tidak ditemukan" description="Ubah kata pencarian atau tambahkan item manual ke transaksi." />
         <ul v-else class="grid gap-px bg-border sm:grid-cols-2 xl:grid-cols-3">
-          <li v-for="product in visibleProducts" :key="product.id" class="flex min-h-28 gap-3 bg-surface-raised p-3">
+          <li v-for="product in visibleProducts" :key="product.id" role="button" tabindex="0" class="relative flex min-h-28 cursor-pointer gap-3 bg-surface-raised p-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand" :aria-label="`Tambah ${product.name} ke keranjang`" @click="addProduct(product)" @keydown.enter.prevent="addProduct(product)" @keydown.space.prevent="addProduct(product)">
             <img v-if="product.image_url" :src="product.image_url" :alt="product.name" class="size-16 shrink-0 rounded-xl object-cover" />
             <div v-else class="flex size-16 shrink-0 items-center justify-center rounded-xl bg-surface-sunken text-ink-subtle"><ImageOff class="size-5" /></div>
             <div class="min-w-0 flex-1">
@@ -250,7 +268,6 @@ function dismissReceipt() { receiptDialog.value = false; receipt.value = null }
               <p class="mt-1 text-xs text-ink-muted">{{ formatRupiah(product.price) }}</p>
               <p v-if="product.sku" class="mt-1 truncate text-[11px] text-ink-subtle">SKU {{ product.sku }}</p>
             </div>
-            <Button size="icon" :disabled="(product.track_stock && product.stock <= 0) || !active_session || checkoutForm.processing" :aria-label="`Tambah ${product.name}`" :title="product.track_stock && product.stock <= 0 ? 'Stok habis' : 'Tambah ke keranjang'" @click="addProduct(product)"><Plus class="size-4" /></Button>
           </li>
         </ul>
       </Card>
@@ -275,13 +292,10 @@ function dismissReceipt() { receiptDialog.value = false; receipt.value = null }
 
         <div class="space-y-3 border-t border-border p-4">
           <label class="block space-y-1 text-xs font-medium text-ink"><span>Nama pelanggan (opsional)</span><input v-model="customerName" :disabled="checkoutForm.processing" maxlength="120" class="h-10 w-full rounded-xl border border-border-strong bg-surface-raised px-3 text-sm focus:border-brand focus:outline-none" placeholder="Nama pemesan" /></label>
-          <div class="grid grid-cols-2 gap-2">
-            <label class="space-y-1 text-xs font-medium text-ink"><span>Diskon (Rp)</span><input v-model.number="discount" :disabled="checkoutForm.processing" type="number" min="0" step="1" class="h-10 w-full rounded-xl border border-border-strong bg-surface-raised px-3 text-sm focus:border-brand focus:outline-none" /></label>
-            <label class="space-y-1 text-xs font-medium text-ink"><span>Pajak (Rp)</span><input v-model.number="tax" :disabled="checkoutForm.processing" type="number" min="0" step="1" class="h-10 w-full rounded-xl border border-border-strong bg-surface-raised px-3 text-sm focus:border-brand focus:outline-none" /></label>
-          </div>
+          <div class="grid grid-cols-[1fr_5rem_1fr] gap-2"><label class="space-y-1 text-xs font-medium text-ink"><span>Diskon</span><input v-model.number="discountValue" :disabled="checkoutForm.processing" type="number" min="0" :max="discountMode==='percentage'?100:undefined" class="h-10 w-full rounded-xl border border-border-strong bg-surface-raised px-3 text-sm" /></label><label class="space-y-1 text-xs font-medium text-ink"><span>Jenis</span><select v-model="discountMode" class="h-10 w-full rounded-xl border border-border-strong bg-surface-raised px-2 text-sm"><option value="amount">Rp</option><option value="percentage">%</option></select></label><label class="space-y-1 text-xs font-medium text-ink"><span>Voucher</span><input v-model="voucherCode" list="pos-vouchers" maxlength="64" class="h-10 w-full rounded-xl border border-border-strong bg-surface-raised px-3 text-sm" placeholder="Kode voucher"><datalist id="pos-vouchers"><option v-for="v in active_vouchers" :key="v.code" :value="v.code">{{ v.name }}</option></datalist></label></div>
           <div class="space-y-2">
             <div v-for="(payment, index) in paymentRows" :key="index" class="flex gap-2">
-              <select v-model="payment.method" :disabled="checkoutForm.processing" class="h-10 min-w-0 flex-1 rounded-xl border border-border-strong bg-surface-raised px-2 text-sm text-ink focus:border-brand focus:outline-none" :aria-label="`Metode pembayaran ${index + 1}`"><option value="cash">Tunai</option><option value="qris">QRIS</option><option value="transfer">Transfer</option><option value="edc">EDC</option></select>
+              <select v-model="payment.method" :disabled="checkoutForm.processing" class="h-10 min-w-0 flex-1 rounded-xl border border-border-strong bg-surface-raised px-2 text-sm text-ink focus:border-brand focus:outline-none" :aria-label="`Metode pembayaran ${index + 1}`"><option v-for="(label,key) in {cash:'Tunai',qris:'QRIS',transfer:'Transfer',edc:'EDC'}" :key="key" :value="key" :disabled="!checkout_settings.payment_methods[key]">{{ label }}<template v-if="!checkout_settings.payment_methods[key]"> (Nonaktif)</template></option></select>
               <input v-model.number="payment.amount" :disabled="checkoutForm.processing" type="number" min="0" step="1" inputmode="numeric" class="h-10 w-32 rounded-xl border border-border-strong bg-surface-raised px-2 text-right text-sm text-ink focus:border-brand focus:outline-none" :aria-label="`Nominal pembayaran ${index + 1}`" />
               <Button v-if="paymentRows.length > 1" variant="ghost" size="icon" class="size-10" :disabled="checkoutForm.processing" :aria-label="`Hapus pembayaran ${index + 1}`" @click="removePaymentRow(index)"><Trash2 class="size-4" /></Button>
             </div>
@@ -289,6 +303,10 @@ function dismissReceipt() { receiptDialog.value = false; receipt.value = null }
           </div>
           <dl class="space-y-1 border-t border-border pt-3 text-sm">
             <div class="flex justify-between"><dt class="text-ink-muted">Subtotal</dt><dd class="tabular-nums">{{ formatRupiah(subtotal) }}</dd></div>
+            <div v-if="manualDiscount" class="flex justify-between"><dt class="text-ink-muted">Diskon {{ discountMode==='percentage'?`(${discountValue}%)`:'' }}</dt><dd>-{{ formatRupiah(manualDiscount) }}</dd></div>
+            <div v-if="voucherDiscount" class="flex justify-between"><dt class="text-ink-muted">Voucher {{ selectedVoucher?.code }}</dt><dd>-{{ formatRupiah(voucherDiscount) }}</dd></div>
+            <div v-if="checkout_settings.tax_enabled" class="flex justify-between"><dt class="text-ink-muted">{{ checkout_settings.tax_type.toUpperCase() }} ({{ (checkout_settings.tax_rate_bps/100).toFixed(2) }}%)</dt><dd>{{ formatRupiah(tax) }}</dd></div>
+            <div v-if="rounding" class="flex justify-between"><dt class="text-ink-muted">Pembulatan</dt><dd>{{ formatRupiah(rounding) }}</dd></div>
             <div class="flex justify-between"><dt class="text-ink-muted">Total</dt><dd class="font-semibold tabular-nums">{{ formatRupiah(total) }}</dd></div>
             <div class="flex justify-between"><dt class="text-ink-muted">Dibayar · kembalian</dt><dd class="tabular-nums">{{ formatRupiah(paid) }} · {{ formatRupiah(changeDue) }}</dd></div>
           </dl>
@@ -297,16 +315,6 @@ function dismissReceipt() { receiptDialog.value = false; receipt.value = null }
         </div>
       </Card>
     </div>
-
-    <Card title="Sesi kasir terakhir" description="Riwayat sesi pada outlet aktif" class="mt-4">
-      <ul v-if="recent_sessions.length" class="divide-y divide-border text-sm">
-        <li v-for="session in recent_sessions" :key="session.id" class="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
-          <div><p class="font-medium text-ink">{{ session.cashier_name || 'Kasir' }} · {{ formatDateTime(session.opened_at) }}</p><p class="text-xs text-ink-muted">Modal awal {{ formatRupiah(session.opening_cash) }}</p></div>
-          <Badge :tone="session.status === 'open' ? 'warning' : 'neutral'">{{ session.status === 'open' ? 'Terbuka' : 'Selesai' }}</Badge>
-        </li>
-      </ul>
-      <p v-else class="text-sm text-ink-muted">Belum ada riwayat sesi di outlet ini.</p>
-    </Card>
 
     <Modal v-model:open="openDialog" title="Buka sesi kasir">
       <form class="space-y-4" @submit.prevent="openRegister">
@@ -375,8 +383,10 @@ function dismissReceipt() { receiptDialog.value = false; receipt.value = null }
         </ul>
         <dl class="space-y-1 border-b border-dashed border-border pb-3">
           <div class="flex justify-between"><dt>Subtotal</dt><dd>{{ formatRupiah(receipt.subtotal) }}</dd></div>
-          <div v-if="receipt.discount" class="flex justify-between"><dt>Diskon</dt><dd>−{{ formatRupiah(receipt.discount) }}</dd></div>
-          <div v-if="receipt.tax" class="flex justify-between"><dt>Pajak</dt><dd>{{ formatRupiah(receipt.tax) }}</dd></div>
+          <div v-if="receipt.discount && receipt.discount > (receipt.voucher_discount ?? 0)" class="flex justify-between"><dt>Diskon {{ receipt.discount_mode==='percentage'?`(${receipt.discount_value}%)`:'' }}</dt><dd>−{{ formatRupiah(receipt.discount-(receipt.voucher_discount??0)) }}</dd></div>
+          <div v-if="receipt.voucher_code" class="flex justify-between"><dt>Voucher {{ receipt.voucher_code }}</dt><dd>−{{ formatRupiah(receipt.voucher_discount??0) }}</dd></div>
+          <div v-if="receipt.tax" class="flex justify-between"><dt>{{ receipt.tax_type?.toUpperCase() ?? 'Pajak' }} <span v-if="receipt.tax_rate_bps">({{ (receipt.tax_rate_bps/100).toFixed(2) }}%)</span></dt><dd>{{ formatRupiah(receipt.tax) }}</dd></div>
+          <div v-if="receipt.rounding_amount" class="flex justify-between"><dt>Pembulatan</dt><dd>{{ formatRupiah(receipt.rounding_amount) }}</dd></div>
           <div class="flex justify-between text-sm font-bold"><dt>Total</dt><dd>{{ formatRupiah(receipt.total) }}</dd></div>
         </dl>
         <dl class="space-y-1 border-b border-dashed border-border pb-3">
@@ -391,7 +401,8 @@ function dismissReceipt() { receiptDialog.value = false; receipt.value = null }
         <Button size="sm" @click="printReceipt">Cetak struk</Button>
       </template>
     </Modal>
-  </AppLayout>
+    </main>
+  </div>
 </template>
 
 <style>

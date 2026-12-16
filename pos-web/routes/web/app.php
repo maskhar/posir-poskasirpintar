@@ -9,6 +9,7 @@ use App\Http\Controllers\Web\DashboardController;
 use App\Http\Controllers\Web\ImportExportController;
 use App\Http\Controllers\Web\PaymentEvidenceController;
 use App\Http\Controllers\Web\PosController;
+use App\Http\Controllers\Web\PosCheckoutSettingsController;
 use App\Http\Controllers\Web\ProductController;
 use App\Http\Controllers\Web\ProductModifierController;
 use App\Http\Controllers\Web\ReportController;
@@ -60,6 +61,7 @@ Route::middleware(['auth', EnsureOnboardingComplete::class, EnsureStoreSelected:
         Route::post('checkout', [PosController::class, 'checkout'])->middleware('throttle:60,1')->name('checkout');
         Route::post('sesi/tutup', [PosController::class, 'closeSession'])->name('sessions.close');
     });
+
 
     Route::post('toko/aktif/{store}', StoreSwitchController::class)->name('stores.switch');
 
@@ -144,6 +146,11 @@ Route::middleware(['auth', EnsureOnboardingComplete::class, EnsureStoreSelected:
     Route::get('toko/struk-qris', [StoreReceiptSettingsController::class, 'edit'])->name('store.receipt-settings.edit');
     Route::post('toko/struk-qris', [StoreReceiptSettingsController::class, 'update'])->name('store.receipt-settings.update');
     Route::put('toko/struk-qris', [StoreReceiptSettingsController::class, 'update']);
+    Route::get('toko/pengaturan-pos', [PosCheckoutSettingsController::class, 'edit'])->name('store.checkout-settings.edit');
+    Route::put('toko/pengaturan-pos', [PosCheckoutSettingsController::class, 'update'])->name('store.checkout-settings.update');
+    Route::post('toko/voucher', [PosCheckoutSettingsController::class, 'storeVoucher'])->name('store.vouchers.store');
+    Route::put('toko/voucher/{voucher}', [PosCheckoutSettingsController::class, 'updateVoucher'])->name('store.vouchers.update');
+    Route::delete('toko/voucher/{voucher}', [PosCheckoutSettingsController::class, 'deleteVoucher'])->name('store.vouchers.delete');
 
     // Anggota toko — hanya pemilik yang boleh menambah akun kasir.
     Route::get('toko/anggota', [StoreMemberController::class, 'index'])->name('store.members.index');

@@ -483,6 +483,7 @@ export const useAccountStore = defineStore('account', () => {
           await settings.applyCloudQris(cloud.qris_payload, scopeVersion)
           await settings.applyCloudReceipt(cloud.receipt_settings, scopeVersion)
           await settings.applyCloudReceiptLogo(cloud.receipt_logo_url, scopeVersion)
+          await settings.applyCloudCheckout(cloud.checkout_settings, cloud.active_vouchers, scopeVersion)
         }
       } catch { /* Use this outlet's cached QRIS while offline or before settings API deploy. */ }
       return true
@@ -597,6 +598,7 @@ export const useAccountStore = defineStore('account', () => {
           await storeSettings.applyCloudQris(cloud.qris_payload, scopeVersion)
           await storeSettings.applyCloudReceipt(cloud.receipt_settings, scopeVersion)
           await storeSettings.applyCloudReceiptLogo(cloud.receipt_logo_url, scopeVersion)
+          await storeSettings.applyCloudCheckout(cloud.checkout_settings, cloud.active_vouchers, scopeVersion)
         }
       } catch { /* Keep outlet-scoped cache if offline or endpoint is not deployed yet. */ }
       return true
@@ -721,6 +723,7 @@ export const useAccountStore = defineStore('account', () => {
           await storeSettings.applyCloudQris(cloud.qris_payload, scopeVersion)
           await storeSettings.applyCloudReceipt(cloud.receipt_settings, scopeVersion)
           await storeSettings.applyCloudReceiptLogo(cloud.receipt_logo_url, scopeVersion)
+          await storeSettings.applyCloudCheckout(cloud.checkout_settings, cloud.active_vouchers, scopeVersion)
         }
       } catch { /* Imported business rows stay intact if settings are unavailable. */ }
       return true

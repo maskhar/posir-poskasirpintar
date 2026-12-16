@@ -126,6 +126,9 @@ async function loadCloudReceiptSettings(
     if (!(await settings.applyCloudReceiptLogo(cloud.receipt_logo_url, scopeVersion))) {
       requireStoreScope(storeId, scopeVersion)
     }
+    if (!(await settings.applyCloudCheckout(cloud.checkout_settings, cloud.active_vouchers, scopeVersion))) {
+      requireStoreScope(storeId, scopeVersion)
+    }
     requireStoreScope(storeId, scopeVersion)
     if (request !== receiptSyncRequest) return
     hydrateReceiptForm()

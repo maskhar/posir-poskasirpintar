@@ -84,6 +84,7 @@ onMounted(async () => {
         await settings.applyCloudQris(cloud.qris_payload, scopeVersion)
         await settings.applyCloudReceipt(cloud.receipt_settings, scopeVersion)
         await settings.applyCloudReceiptLogo(cloud.receipt_logo_url, scopeVersion)
+        await settings.applyCloudCheckout(cloud.checkout_settings, cloud.active_vouchers, scopeVersion)
       }
     } catch { /* Cached outlet QRIS remains available if cloud settings cannot load. */ }
   }

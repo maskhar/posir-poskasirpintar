@@ -3,6 +3,16 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/) & [SemVer](https://semver.org/).
 Tiap phase = satu rilis minor.
 
+## [0.3.40]
+
+### Added — POS layar penuh dan kalkulasi checkout outlet
+- POS dibuka tanpa navigasi samping/bawah; riwayat sesi tetap terpisah di menu Kasir.
+- Diskon checkout mendukung nominal/persentase dan voucher outlet; diskon diterapkan sebelum pajak.
+- PPN/PB1, pembulatan, metode pembayaran, dan voucher memakai pengaturan outlet tersinkron serta cache terpisah per outlet.
+- Snapshot transaksi menyimpan jenis/nilai diskon, voucher, pajak, dan pembulatan untuk sinkronisasi serta laporan.
+- Metode pembayaran POS hanya menampilkan metode yang diaktifkan untuk outlet.
+- Build target: `versionName=0.3.40`, `versionCode=340`; APK belum dibangun.
+
 ## [0.3.39]
 
 ### Added — Validasi dan identitas sesi buka kasir

@@ -2,6 +2,8 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { ModifierSnapshotItem, Product } from '@/db/types'
 import { uuid } from '@/lib/uuid'
+import { useSettingsStore } from '@/stores/settings'
+import { computeCheckoutAmounts, type CheckoutAmounts } from '@/services/checkoutRules'
 
 export interface CartLine {
   lineId: string
@@ -24,6 +26,9 @@ export interface CartSnapshot {
   readonly lines: readonly CartLine[]
   readonly discount: number
   readonly customerName?: string
+  readonly discountMode?: 'amount' | 'percentage'
+  readonly discountValue?: number
+  readonly voucherCode?: string | null
 }
 
 export interface ActiveOpenBill {
@@ -42,10 +47,24 @@ export const useCartStore = defineStore('cart', () => {
   const activeOpenBillId = ref<string | null>(null)
   const activeOpenBillLabel = ref<string | null>(null)
   const customerName = ref('')
+  const settings = useSettingsStore()
+  const discountMode = ref<'amount' | 'percentage'>('amount')
+  const discountValue = ref(0)
+  const voucherCode = ref<string | null>(null)
 
   const count = computed(() => lines.value.reduce((s, l) => s + l.qty, 0))
   const subtotal = computed(() => lines.value.reduce((s, l) => s + (l.price + l.modifierTotal) * l.qty, 0))
-  const total = computed(() => Math.max(0, subtotal.value - discount.value - lines.value.reduce((s, l) => s + (l.discount || 0), 0)))
+  const checkoutAmounts = computed<CheckoutAmounts>(() => {
+    try {
+      return computeCheckoutAmounts(lines.value, {
+        mode: discountMode.value, value: Number(discountValue.value),
+        voucher: settings.activeVouchers.find((voucher) => voucher.code === voucherCode.value) ?? null,
+      }, settings.checkoutSettings)
+    } catch {
+      return { subtotal: subtotal.value, discount: 0, voucherDiscount: 0, tax: 0, totalBeforeRounding: subtotal.value, roundingAmount: 0, total: subtotal.value, discountMode: discountMode.value, discountValue: 0, voucherCode: null, taxType: null, taxRateBps: 0 }
+    }
+  })
+  const total = computed(() => checkoutAmounts.value.total)
   const isEmpty = computed(() => lines.value.length === 0)
 
   /** Batas qty: kalau produk track_stock, gak boleh lebih dari stok. */
@@ -134,6 +153,9 @@ export const useCartStore = defineStore('cart', () => {
   function clear() {
     lines.value = []
     discount.value = 0
+    discountMode.value = 'amount'
+    discountValue.value = 0
+    voucherCode.value = null
     activeOpenBillId.value = null
     activeOpenBillLabel.value = null
     customerName.value = ''
@@ -144,6 +166,9 @@ export const useCartStore = defineStore('cart', () => {
       lines: lines.value.map((line) => ({ ...line, modifiers: line.modifiers.map((modifier) => ({ ...modifier })) })),
       discount: discount.value,
       customerName: customerName.value,
+      discountMode: discountMode.value,
+      discountValue: discountValue.value,
+      voucherCode: voucherCode.value,
     }
   }
 
@@ -151,6 +176,9 @@ export const useCartStore = defineStore('cart', () => {
     lines.value = next.lines.map((line) => ({ ...line, lineId: line.lineId ?? `${line.productId}:`, modifiers: line.modifiers ?? [], modifierTotal: line.modifierTotal ?? 0, discount: line.discount ?? 0, description: line.description ?? '' }))
     discount.value = next.discount
     customerName.value = next.customerName ?? ''
+    discountMode.value = next.discountMode ?? 'amount'
+    discountValue.value = next.discountValue ?? next.discount
+    voucherCode.value = next.voucherCode ?? null
   }
 
   function markOpenBill(bill: ActiveOpenBill) {
@@ -170,12 +198,16 @@ export const useCartStore = defineStore('cart', () => {
   return {
     lines,
     discount,
+    discountMode,
+    discountValue,
+    voucherCode,
     activeOpenBillId,
     activeOpenBillLabel,
     customerName,
     count,
     subtotal,
     total,
+    checkoutAmounts,
     isEmpty,
     maxQty,
     find,

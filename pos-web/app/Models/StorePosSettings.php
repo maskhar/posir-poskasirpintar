@@ -5,7 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** Receipt and static QRIS configuration isolated by store. */
+/** Shared POS configuration isolated by store. */
 class StorePosSettings extends Model
 {
     protected $primaryKey = 'store_id';
@@ -14,11 +14,11 @@ class StorePosSettings extends Model
 
     protected $keyType = 'int';
 
-    protected $fillable = ['store_id', 'receipt_settings', 'qris_payload', 'qris_image_path', 'receipt_logo_path'];
+    protected $fillable = ['store_id', 'receipt_settings', 'checkout_settings', 'qris_payload', 'qris_image_path', 'receipt_logo_path'];
 
     protected function casts(): array
     {
-        return ['receipt_settings' => 'array'];
+        return ['receipt_settings' => 'array', 'checkout_settings' => 'array'];
     }
 
     public function store(): BelongsTo
@@ -42,6 +42,20 @@ class StorePosSettings extends Model
             'one_line' => false,
             'header_text' => '',
             'footer_text' => '',
+        ];
+    }
+
+    /** @return array<string,mixed> */
+    public static function defaultCheckoutSettings(): array
+    {
+        return [
+            'tax_enabled' => false,
+            'tax_type' => 'ppn',
+            'tax_rate_bps' => 1100,
+            'rounding_enabled' => false,
+            'rounding_unit' => 100,
+            'rounding_mode' => 'down',
+            'payment_methods' => ['cash' => true, 'qris' => true, 'transfer' => true, 'edc' => true],
         ];
     }
 }

@@ -21,7 +21,7 @@ class DeleteUserPermanently
         'cashflow_categories', 'cashflow_entries', 'cashier_sale_stock_movements',
         'cashier_stock_conflicts', 'sync_accepted_envelopes', 'sale_payment_evidence',
         'sale_refunds', 'modifier_groups', 'modifier_options', 'product_modifier_groups',
-        'sale_voids', 'sale_void_approval_requests', 'store_pos_settings',
+        'sale_voids', 'sale_void_approval_requests', 'store_pos_settings', 'discount_vouchers',
     ];
 
     /** @return array<string,mixed> */

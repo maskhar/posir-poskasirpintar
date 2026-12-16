@@ -5,6 +5,13 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/) & [SemVer](http
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
+### Added — Kasir Web dan pengaturan checkout terpadu
+- Halaman kasir Web terpisah tanpa sidebar, kartu produk dapat ditekan langsung, dan riwayat sesi tetap berada pada halaman sesi kasir.
+- Pajak PPN/PB1 otomatis, diskon nominal/persentase, voucher per outlet, pembulatan puluhan/ratusan, serta pengaturan metode pembayaran tersedia bersama Android.
+- Checkout menghitung dan memvalidasi nilai di backend; snapshot diskon, voucher, pajak, dan pembulatan disimpan untuk sinkronisasi.
+
 ## [0.4.0] - 2026-12-16
 
 ### Added — Kasir Web di app.carubra.com

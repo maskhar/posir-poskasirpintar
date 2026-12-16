@@ -10,7 +10,8 @@ import { useHardwareBack } from '@/composables/useHardwareBack'
 const route = useRoute()
 // Bottom nav (HP): hanya di halaman utama. Sidebar (tablet): selalu, kecuali layar kunci.
 const showNav = computed(() => !route.meta.hideNav)
-const showSideNav = computed(() => !['lock', 'connect', 'onboarding'].includes(String(route.name)))
+const showSideNav = computed(() => route.name !== 'pos' && !['lock', 'connect', 'onboarding'].includes(String(route.name)))
+const showChrome = computed(() => route.name !== 'pos')
 
 // Tombol back hardware Android: mundur/keluar dengan benar (bukan langsung nutup app).
 const { showExitHint } = useHardwareBack()
@@ -51,7 +52,7 @@ onUnmounted(() => {
           <component :is="Component" />
         </RouterView>
       </main>
-      <div ref="bottomChrome" class="shrink-0">
+      <div v-if="showChrome" ref="bottomChrome" class="shrink-0">
         <BottomNav v-if="showNav" />
         <footer class="border-t border-border bg-card px-4 py-3 text-center text-xs text-muted-foreground">
           Dibuat oleh <span class="font-semibold text-foreground">Carubra Studio</span> ·

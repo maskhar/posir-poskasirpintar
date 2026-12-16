@@ -128,6 +128,13 @@
                     @endforeach
                 </td></tr>
             @endif
+            @if(($sale['discount'] ?? 0) || ($sale['voucher_code'] ?? null) || ($sale['tax'] ?? 0) || ($sale['rounding_amount'] ?? 0))
+                <tr class="detail"><td colspan="5">Subtotal {{ $format_rupiah($sale['subtotal'] ?? 0) }} · Diskon {{ $format_rupiah($sale['discount'] ?? 0) }}
+                    @if($sale['voucher_code'] ?? null) · Voucher {{ $sale['voucher_code'] }} {{ $format_rupiah($sale['voucher_discount'] ?? 0) }}@endif
+                    @if($sale['tax'] ?? 0) · {{ strtoupper($sale['tax_type'] ?? 'pajak') }} {{ $format_rupiah($sale['tax']) }}@endif
+                    @if($sale['rounding_amount'] ?? 0) · Pembulatan {{ $format_rupiah($sale['rounding_amount']) }}@endif
+                </td></tr>
+            @endif
             @foreach($sale['items'] as $item)
                 <tr class="detail"><td colspan="5">{{ $item['origin'] }}: {{ $item['name'] }}
                     x{{ number_format($item['qty'], 0, ',', '.') }} - {{ $format_rupiah($item['line_total']) }}</td></tr>

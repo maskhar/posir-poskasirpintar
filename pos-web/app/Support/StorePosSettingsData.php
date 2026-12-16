@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\StorePosSettings;
+use App\Models\DiscountVoucher;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -16,6 +17,25 @@ class StorePosSettingsData
 
         return [
             'receipt_settings' => $this->normalizeReceiptSettings($settings->receipt_settings),
+            'checkout_settings' => $this->normalizeCheckoutSettings($settings->checkout_settings),
+            'active_vouchers' => DiscountVoucher::query()
+                ->where('store_id', $settings->store_id)
+                ->where('active', true)->whereNull('deleted_at')
+                ->where(fn ($query) => $query->whereNull('starts_at')->orWhere('starts_at', '<=', now()->getTimestampMs()))
+                ->where(fn ($query) => $query->whereNull('ends_at')->orWhere('ends_at', '>=', now()->getTimestampMs()))
+                ->orderBy('code')->get()
+                ->map(fn (DiscountVoucher $voucher): array => [
+                    'id' => $voucher->id,
+                    'code' => $voucher->code,
+                    'name' => $voucher->name,
+                    'discount_type' => $voucher->discount_type,
+                    'discount_value' => (int) $voucher->discount_value,
+                    'min_subtotal' => (int) $voucher->min_subtotal,
+                    'max_discount' => $voucher->max_discount === null ? null : (int) $voucher->max_discount,
+                    'starts_at' => $voucher->starts_at === null ? null : (int) $voucher->starts_at,
+                    'ends_at' => $voucher->ends_at === null ? null : (int) $voucher->ends_at,
+                    'active' => true,
+                ])->values(),
             'qris_payload' => $settings->qris_payload,
             'qris_image_url' => $settings->qris_image_path
                 ? Storage::disk((string) config('sync.media_disk', 'public'))->url($settings->qris_image_path).'?v='.$version
@@ -38,6 +58,12 @@ class StorePosSettingsData
             $settings->receipt_settings = $this->normalizeReceiptSettings($input['receipt_settings'] ?? []);
         } elseif ($settings->receipt_settings === null) {
             $settings->receipt_settings = StorePosSettings::defaultReceiptSettings();
+        }
+
+        if (array_key_exists('checkout_settings', $input)) {
+            $settings->checkout_settings = $this->normalizeCheckoutSettings($input['checkout_settings'] ?? []);
+        } elseif ($settings->checkout_settings === null) {
+            $settings->checkout_settings = StorePosSettings::defaultCheckoutSettings();
         }
 
         if (array_key_exists('qris_payload', $input)) {
@@ -131,6 +157,32 @@ class StorePosSettingsData
                 $normalized[$key] = filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE)
                     ?? $defaults[$key];
             }
+        }
+
+        return $normalized;
+    }
+
+    /** @param array<string,mixed>|null $settings @return array<string,mixed> */
+    public function normalizeCheckoutSettings(?array $settings): array
+    {
+        $defaults = StorePosSettings::defaultCheckoutSettings();
+        $normalized = array_replace($defaults, $settings ?? []);
+        $normalized['tax_enabled'] = filter_var($normalized['tax_enabled'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $normalized['tax_type'] = in_array($normalized['tax_type'] ?? null, ['ppn', 'pb1'], true)
+            ? $normalized['tax_type'] : $defaults['tax_type'];
+        $normalized['tax_rate_bps'] = min(10000, max(0, (int) ($normalized['tax_rate_bps'] ?? $defaults['tax_rate_bps'])));
+        $normalized['rounding_enabled'] = filter_var($normalized['rounding_enabled'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $normalized['rounding_unit'] = in_array((int) ($normalized['rounding_unit'] ?? 0), [10, 100], true)
+            ? (int) $normalized['rounding_unit'] : $defaults['rounding_unit'];
+        $normalized['rounding_mode'] = in_array($normalized['rounding_mode'] ?? null, ['up', 'down'], true)
+            ? $normalized['rounding_mode'] : $defaults['rounding_mode'];
+        $methods = is_array($normalized['payment_methods'] ?? null) ? $normalized['payment_methods'] : [];
+        $normalized['payment_methods'] = [];
+        foreach (['cash', 'qris', 'transfer', 'edc'] as $method) {
+            $normalized['payment_methods'][$method] = filter_var($methods[$method] ?? $defaults['payment_methods'][$method], FILTER_VALIDATE_BOOLEAN);
+        }
+        if (! array_filter($normalized['payment_methods'])) {
+            $normalized['payment_methods']['cash'] = true;
         }
 
         return $normalized;

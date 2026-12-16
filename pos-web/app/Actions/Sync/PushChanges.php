@@ -563,6 +563,10 @@ class PushChanges
     private function isExactCashierSaleReplay(Sale $sale, array $payload, string $device): bool
     {
         $payload['customer_name'] ??= null;
+        foreach (['discount_mode' => 'amount', 'discount_value' => (int) ($payload['discount'] ?? 0), 'voucher_code' => null,
+            'voucher_discount' => 0, 'tax_type' => null, 'tax_rate_bps' => 0, 'rounding_amount' => 0] as $key => $default) {
+            $payload[$key] ??= $default;
+        }
 
         if (SalePaymentAllocation::normalize($sale->payment_allocations)
             !== SalePaymentAllocation::normalize($payload['payment_allocations'] ?? null)) {
@@ -571,6 +575,7 @@ class PushChanges
 
         return $this->isExactActorReplay($sale, $payload, $device, [
             'session_id', 'number', 'subtotal', 'discount', 'tax', 'total',
+            'discount_mode', 'discount_value', 'voucher_code', 'voucher_discount', 'tax_type', 'tax_rate_bps', 'rounding_amount',
             'paid', 'change_due', 'payment_method', 'status', 'open_bill_label',
             'opened_at', 'origin_device_id', 'sold_at', 'customer_name',
             'created_at', 'updated_at', 'deleted_at',

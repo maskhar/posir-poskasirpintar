@@ -67,17 +67,17 @@ function saveEditor() {
         <p v-if="l.modifiers.length" class="text-xs text-muted-foreground">{{ l.modifiers.map((item) => item.option_name).join(', ') }}</p>
         <p class="text-xs text-muted-foreground">{{ formatRupiah(l.price + l.modifierTotal) }} <span v-if="l.discount">· diskon {{ formatRupiah(l.discount) }}</span></p>
       </button>
-      <button class="rounded p-1" aria-label="Edit item" @click="openEditor(l.lineId)"><Pencil class="size-4" /></button>
+      <button class="flex size-12 shrink-0 items-center justify-center rounded-lg" aria-label="Edit item" @click="openEditor(l.lineId)"><Pencil class="size-4" /></button>
       <div class="flex items-center gap-2">
         <button
-          class="flex size-8 items-center justify-center rounded-full border border-border text-foreground active:scale-95"
+          class="flex size-12 shrink-0 items-center justify-center rounded-full border border-border text-foreground active:scale-95"
           @click="cart.dec(l.productId, l.lineId)"
         >
           <component :is="l.qty <= 1 ? Trash2 : Minus" class="size-4" :class="l.qty <= 1 ? 'text-destructive' : ''" />
         </button>
         <span class="w-6 text-center text-sm font-semibold tabular-nums">{{ l.qty }}</span>
         <button
-          class="flex size-8 items-center justify-center rounded-full border border-border text-foreground disabled:opacity-40 active:scale-95"
+          class="flex size-12 shrink-0 items-center justify-center rounded-full border border-border text-foreground disabled:opacity-40 active:scale-95"
           :disabled="l.qty >= cart.maxQty(l)"
           @click="cart.inc(l.productId, l.lineId)"
         >

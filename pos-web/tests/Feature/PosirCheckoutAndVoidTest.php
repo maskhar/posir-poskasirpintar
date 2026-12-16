@@ -452,3 +452,49 @@ it('syncs receipt settings per outlet and denies cashier mutation', function ():
         ->assertJsonPath('receipt_settings.header_text', 'Terima kasih');
     $this->postJson('/api/v1/pos/settings', ['qris_payload' => 'tamper'])->assertForbidden();
 });
+
+it('persists outlet checkout settings and serves only active in-window vouchers to Android', function (): void {
+    $now = now()->getTimestampMs();
+    Sanctum::actingAs($this->owner);
+    $settings = [
+        'tax_enabled' => true, 'tax_type' => 'pb1', 'tax_rate_bps' => 1000,
+        'rounding_enabled' => true, 'rounding_unit' => 10, 'rounding_mode' => 'up',
+        'payment_methods' => ['cash' => true, 'qris' => false, 'transfer' => true, 'edc' => false],
+    ];
+    $this->postJson('/api/v1/pos/settings', ['checkout_settings' => $settings])->assertOk()
+        ->assertJsonPath('checkout_settings.tax_type', 'pb1')
+        ->assertJsonPath('checkout_settings.tax_rate_bps', 1000)
+        ->assertJsonPath('checkout_settings.payment_methods.qris', false);
+
+    \App\Models\DiscountVoucher::query()->create([
+        'id' => (string) Str::uuid(), 'store_id' => $this->store->id,
+        'code' => 'LIVE', 'name' => 'Voucher Aktif', 'discount_type' => 'amount',
+        'discount_value' => 1000, 'min_subtotal' => 0, 'active' => true,
+        'starts_at' => $now - 1000, 'ends_at' => $now + 60000,
+    ]);
+    foreach ([
+        ['code' => 'FUTURE', 'starts_at' => $now + 60000, 'ends_at' => $now + 120000, 'active' => true],
+        ['code' => 'EXPIRED', 'starts_at' => $now - 120000, 'ends_at' => $now - 60000, 'active' => true],
+        ['code' => 'DISABLED', 'starts_at' => null, 'ends_at' => null, 'active' => false],
+    ] as $row) {
+        \App\Models\DiscountVoucher::query()->create(array_merge([
+            'id' => (string) Str::uuid(), 'store_id' => $this->store->id,
+            'name' => $row['code'], 'discount_type' => 'amount', 'discount_value' => 500,
+            'min_subtotal' => 0,
+        ], $row));
+    }
+    $otherStore = makeStore('Toko Voucher Lain');
+    \App\Models\DiscountVoucher::query()->create([
+        'id' => (string) Str::uuid(), 'store_id' => $otherStore->id, 'code' => 'OTHER', 'name' => 'Voucher Toko Lain',
+        'discount_type' => 'amount', 'discount_value' => 200, 'min_subtotal' => 0, 'active' => true,
+        'starts_at' => $now - 1000, 'ends_at' => $now + 60000,
+    ]);
+
+    $this->getJson('/api/v1/pos/settings')->assertOk()
+        ->assertJsonPath('checkout_settings.tax_type', 'pb1')
+        ->assertJsonPath('active_vouchers.0.code', 'LIVE')
+        ->assertJsonCount(1, 'active_vouchers');
+
+    Sanctum::actingAs($this->cashier);
+    $this->postJson('/api/v1/pos/settings', ['checkout_settings' => ['tax_enabled' => false]])->assertForbidden();
+});
