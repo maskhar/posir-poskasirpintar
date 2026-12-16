@@ -43,8 +43,13 @@ export function shouldRedirectToLocalLock(input: {
 
 /** UI cashier ACL. Caller must first pass onboardingRedirect and PIN lock guard. */
 export function cashierAllowedPath(path: string): boolean {
-  return ['/pos', '/pos/scan', '/transactions', '/cashier', '/printer', '/connect', '/lock'].includes(path)
+  return ['/pos', '/pos/scan', '/transactions', '/cashier', '/printer', '/attendance', '/connect', '/lock'].includes(path)
     || path.startsWith('/transactions/')
+}
+
+/** Employees get attendance and account-only screens, not POS/business data. */
+export function employeeAllowedPath(path: string): boolean {
+  return ['/attendance', '/attendance/account', '/connect', '/lock'].includes(path)
 }
 
 /** Pending account has no store yet; only same account may attach local rows. */

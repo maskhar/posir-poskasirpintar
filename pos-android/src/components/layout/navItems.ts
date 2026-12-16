@@ -7,6 +7,7 @@ import {
   Wallet,
   BarChart3,
   CalendarClock,
+  CalendarCheck,
   Printer,
   Settings,
 } from 'lucide-vue-next'
@@ -21,6 +22,8 @@ export interface NavItem {
   primary?: boolean
   /** Akses kasir dengan keanggotaan outlet cloud aktif. */
   cashier?: boolean
+  /** Tampil khusus role Employee. */
+  employee?: boolean
 }
 
 /** Sumber tunggal item navigasi — dipakai BottomNav (HP) & SideNav (tablet). */
@@ -32,6 +35,8 @@ export const navItems: NavItem[] = [
   { to: '/cashflow', label: 'Cashflow', icon: Wallet, primary: true },
   { to: '/reports', label: 'Laporan', icon: BarChart3 },
   { to: '/cashier', label: 'Sesi Kasir', icon: CalendarClock, cashier: true },
+  { to: '/attendance', label: 'Absensi', icon: CalendarCheck, primary: true, cashier: true },
+  { to: '/attendance/account', label: 'Akun', icon: Settings, primary: true, employee: true },
   { to: '/printer', label: 'Printer', icon: Printer, cashier: true },
   { to: '/settings', label: 'Akun', icon: Settings, primary: true },
   { to: '/connect', label: 'Akun', icon: Settings, cashier: true },
@@ -44,8 +49,9 @@ export function isCloudCashier(account: { isAuthenticated: boolean; currentStore
   return account.restrictedDeviceMode || (account.isAuthenticated && account.currentStore?.role === 'cashier')
 }
 
-export function visibleNavItems(cashier: boolean, primary = false): NavItem[] {
-  return navItems.filter((item) => (!primary || item.primary || (cashier && (item.to === '/cashier' || item.to === '/connect'))) && (cashier ? item.cashier : item.to !== '/connect'))
+export function visibleNavItems(cashier: boolean, primary = false, employee = false): NavItem[] {
+  if (employee) return navItems.filter((item) => item.employee || item.to === '/attendance')
+  return navItems.filter((item) => !item.employee && (cashier || item.to !== '/attendance') && (!primary || item.primary || (cashier && (item.to === '/cashier' || item.to === '/connect'))) && (cashier ? item.cashier : item.to !== '/connect'))
 }
 
 export function isNavActive(path: string, item: NavItem): boolean {

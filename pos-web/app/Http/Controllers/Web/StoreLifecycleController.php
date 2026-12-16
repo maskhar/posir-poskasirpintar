@@ -10,6 +10,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 class StoreLifecycleController extends Controller
@@ -20,11 +21,17 @@ class StoreLifecycleController extends Controller
         $this->authorize('update', $store);
 
         $counts = $rotate->impact($store);
+        $attendancePhotos = Storage::disk('local')->allFiles("attendance/stores/{$store->id}");
+        $attendancePhotoBytes = 0;
+        foreach ($attendancePhotos as $photo) {
+            $attendancePhotoBytes += Storage::disk('local')->size($photo);
+        }
 
         return response()->json([
             'store_id' => (int) $store->id,
             'store_name' => $store->name,
             'counts' => $counts,
+            'private_attendance_photos' => ['files' => count($attendancePhotos), 'bytes' => $attendancePhotoBytes],
             'impact_hash' => $rotate->impactHash($counts),
             'warning' => 'Tindakan membuat ID outlet lama tidak menerima sinkronisasi lagi. Pastikan perangkat sudah online dan antrean transaksi tersinkron sebelum melanjutkan.',
             'backup_warning' => 'Backup harus disimpan di luar sistem ini. Nomor referensi hanya dicatat, bukan diverifikasi otomatis.',

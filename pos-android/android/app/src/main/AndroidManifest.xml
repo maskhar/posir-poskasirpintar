@@ -55,6 +55,9 @@
          required=false → app tetap bisa dipasang di perangkat tanpa kamera
          (scan cuma satu fitur, bukan syarat pakai app). -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Absensi hanya meminta lokasi saat pengguna check-in/check-out; tanpa background tracking. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 </manifest>

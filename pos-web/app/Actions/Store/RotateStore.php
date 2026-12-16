@@ -23,7 +23,7 @@ class RotateStore
 {
     /** @var list<string> */
     private const TENANT_TABLES = [
-        'sale_void_approval_requests', 'sale_voids', 'sale_refunds',
+        'attendance_records', 'sale_void_approval_requests', 'sale_voids', 'sale_refunds',
         'sale_payment_evidence', 'product_modifier_groups', 'modifier_options',
         'legacy_sync_previews', 'cashier_sale_stock_movements', 'cashier_stock_conflicts',
         'web_pos_idempotency', 'sync_accepted_envelopes', 'sale_items', 'sales',
@@ -34,7 +34,7 @@ class RotateStore
 
     /** @var list<string> */
     private const REPORT_TABLES = [
-        'sale_void_approval_requests', 'sale_voids', 'sale_refunds',
+        'attendance_records', 'sale_void_approval_requests', 'sale_voids', 'sale_refunds',
         'sale_payment_evidence', 'cashier_sale_stock_movements', 'cashier_stock_conflicts',
         'web_pos_idempotency', 'sync_accepted_envelopes', 'sale_items', 'sales',
         'cashflow_entries', 'cashier_sessions', 'legacy_sync_previews',
@@ -115,6 +115,9 @@ class RotateStore
                         ...($mode === 'report_reset' ? [
                             'address' => $locked->address,
                             'phone' => $locked->phone,
+                            'attendance_latitude' => $locked->attendance_latitude,
+                            'attendance_longitude' => $locked->attendance_longitude,
+                            'attendance_radius_m' => $locked->attendance_radius_m,
                         ] : []),
                     ]);
                     $newStoreId = (int) $replacement->id;
@@ -280,6 +283,7 @@ class RotateStore
             $oldId = (int) $purge->store_id;
             $publicPath = "media/stores/{$oldId}";
             $privatePath = "payment-evidence/stores/{$oldId}";
+            $attendancePath = "attendance/stores/{$oldId}";
             $importPath = "imports/stores/{$oldId}";
 
             // For report reset, catalogue/config media already has a copied destination.
@@ -287,13 +291,16 @@ class RotateStore
                 || Storage::disk($purge->media_disk)->deleteDirectory($publicPath);
             $privateRemoved = Storage::disk('local')->allFiles($privatePath) === []
                 || Storage::disk('local')->deleteDirectory($privatePath);
+            $attendanceRemoved = Storage::disk('local')->allFiles($attendancePath) === []
+                || Storage::disk('local')->deleteDirectory($attendancePath);
             $importsRemoved = Storage::disk('local')->allFiles($importPath) === []
                 || Storage::disk('local')->deleteDirectory($importPath);
             $publicRemaining = Storage::disk($purge->media_disk)->allFiles($publicPath);
             $privateRemaining = Storage::disk('local')->allFiles($privatePath);
+            $attendanceRemaining = Storage::disk('local')->allFiles($attendancePath);
             $importsRemaining = Storage::disk('local')->allFiles($importPath);
-            abort_if(! $publicRemoved || ! $privateRemoved || ! $importsRemoved
-                || $publicRemaining !== [] || $privateRemaining !== [] || $importsRemaining !== [], 503,
+            abort_if(! $publicRemoved || ! $privateRemoved || ! $attendanceRemoved || ! $importsRemoved
+                || $publicRemaining !== [] || $privateRemaining !== [] || $attendanceRemaining !== [] || $importsRemaining !== [], 503,
                 'File outlet lama masih tersisa; pembersihan tertunda.');
 
             $purge->forceFill(['status' => 'complete', 'cleanup_error' => null, 'completed_at' => now()])->save();

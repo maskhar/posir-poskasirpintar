@@ -9,6 +9,7 @@ test('Owner sees one Akun entry that opens Settings in primary navigation', () =
 
   assert.equal(accountItems.length, 1)
   assert.equal(accountItems[0]?.to, '/settings')
+  assert.equal(items.some((item) => item.to === '/attendance'), false)
 })
 
 test('cashier sees one Akun entry that opens cloud account actions', () => {
@@ -18,4 +19,10 @@ test('cashier sees one Akun entry that opens cloud account actions', () => {
   assert.equal(accountItems.length, 1)
   assert.equal(accountItems[0]?.to, '/connect')
   assert.equal(cashierAllowedPath('/connect'), true)
+  assert.equal(items.some((item) => item.to === '/attendance'), true)
+})
+
+test('employee sees attendance and account only', () => {
+  const items = visibleNavItems(false, true, true)
+  assert.deepEqual(items.map((item) => item.to), ['/attendance', '/attendance/account'])
 })

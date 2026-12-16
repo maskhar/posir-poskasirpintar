@@ -22,6 +22,7 @@ class DeleteUserPermanently
         'cashier_stock_conflicts', 'sync_accepted_envelopes', 'sale_payment_evidence',
         'sale_refunds', 'modifier_groups', 'modifier_options', 'product_modifier_groups',
         'sale_voids', 'sale_void_approval_requests', 'store_pos_settings', 'discount_vouchers',
+        'attendance_records',
     ];
 
     /** @return array<string,mixed> */
@@ -43,6 +44,9 @@ class DeleteUserPermanently
             'storage_files' => count($snapshot['file_inventory']),
             'storage_bytes' => array_sum(array_column($snapshot['file_inventory'], 'size')),
             'target_avatar_files' => $snapshot['target_avatar_files'],
+            'attendance_records' => $snapshot['attendance_records_by_user'],
+            'attendance_selfie_files' => $snapshot['attendance_selfie_files'],
+            'attendance_selfie_bytes' => $snapshot['attendance_selfie_bytes'],
             'blocked_reason' => $this->blockedReason($target, $actor),
             'impact_fingerprint' => $this->fingerprint($target, $plan, $snapshot),
         ];
@@ -94,6 +98,7 @@ class DeleteUserPermanently
                 'subject_fingerprint' => hash_hmac('sha256', (string) $lockedTarget->id, (string) config('app.key')),
                 'store_ids' => $storeIds,
                 'avatar_user_ids' => $deletedUserIds,
+                'attendance_photo_directories' => $plan['attendance_photo_directories'],
                 'stores_deleted' => count($storeIds),
                 'users_deleted' => count($deletedUserIds),
                 'media_disk' => (string) config('sync.media_disk', 'public'),
@@ -148,6 +153,8 @@ class DeleteUserPermanently
             DB::table('owner_subscription_audits')->whereIn('actor_user_id', $deletedUserIds)
                 ->update(['actor_user_id' => null]);
 
+            DB::table('attendance_records')->whereIn('user_id', $deletedUserIds)->delete();
+
             $users = User::query()->whereIn('id', $deletedUserIds)->lockForUpdate()->get();
             $emails = $users->pluck('email')->all();
             $morph = $lockedTarget->getMorphClass();
@@ -187,10 +194,13 @@ class DeleteUserPermanently
         try {
             $storeIds = $this->validIds($purge->store_ids);
             $userIds = $this->validIds($purge->avatar_user_ids);
+            $attendanceDirectories = $this->validAttendanceDirectories($purge->attendance_photo_directories ?? []);
             $mediaDisk = (string) $purge->media_disk;
             abort_unless(array_key_exists($mediaDisk, (array) config('filesystems.disks')), 500, 'Disk media tidak valid.');
 
-            foreach ($this->cleanupDirectories($storeIds, $userIds, $mediaDisk) as [$diskName, $directory]) {
+            foreach ([...$this->cleanupDirectories($storeIds, $userIds, $mediaDisk), ...array_map(
+                static fn (string $directory): array => ['local', $directory], $attendanceDirectories,
+            )] as [$diskName, $directory]) {
                 $disk = Storage::disk($diskName);
                 $disk->deleteDirectory($directory);
                 if ($disk->directoryExists($directory) || $disk->allFiles($directory) !== []) {
@@ -200,7 +210,7 @@ class DeleteUserPermanently
             // Drop direct IDs once cleanup is verified. Retain only counts,
             // irreversible fingerprint and actor/reason for platform audit.
             $purge->forceFill([
-                'store_ids' => [], 'avatar_user_ids' => [], 'status' => 'complete',
+                'store_ids' => [], 'avatar_user_ids' => [], 'attendance_photo_directories' => [], 'status' => 'complete',
                 'cleanup_error' => null, 'completed_at' => now(),
             ])->save();
         } catch (\Throwable $exception) {
@@ -242,6 +252,13 @@ class DeleteUserPermanently
             'store_ids' => $storeIds,
             'deleted_user_ids' => array_values(array_unique(array_map('intval',
                 array_merge([(int) $target->id], $exclusive->pluck('id')->all())))),
+            'attendance_photo_directories' => DB::table('attendance_records')
+                ->whereIn('user_id', array_values(array_unique(array_map('intval',
+                    array_merge([(int) $target->id], $exclusive->pluck('id')->all())))))
+                ->orderBy('store_id')->orderBy('id')
+                ->get(['store_id', 'id'])
+                ->map(fn ($row): string => "attendance/stores/{$row->store_id}/{$row->id}")
+                ->all(),
         ];
     }
 
@@ -309,10 +326,14 @@ class DeleteUserPermanently
                 ->when($userIds !== [], fn ($query) => $query->orWhereIn('user_id', $userIds)))
             ->count();
 
+        $attendanceRecordsByUser = $userIds === [] ? 0 : DB::table('attendance_records')->whereIn('user_id', $userIds)->count();
+
         $inventory = [];
         $avatars = 0;
-        $directories = $this->cleanupDirectories($storeIds, $plan['deleted_user_ids'],
-            (string) config('sync.media_disk', 'public'));
+        $directories = [...$this->cleanupDirectories($storeIds, $plan['deleted_user_ids'],
+            (string) config('sync.media_disk', 'public')), ...array_map(
+                static fn (string $directory): array => ['local', $directory], $plan['attendance_photo_directories'],
+            )];
         foreach ($directories as [$diskName, $directory]) {
             try {
                 $disk = Storage::disk($diskName);
@@ -342,7 +363,12 @@ class DeleteUserPermanently
                 ])->map(fn ($row) => (array) $row)->all(),
         ];
 
+        $attendanceSelfieFiles = collect($inventory)->filter(fn (array $file): bool => str_starts_with($file['path'], 'attendance/stores/'))->all();
+
         return ['table_counts' => $counts, 'file_inventory' => $inventory,
+            'attendance_records_by_user' => $attendanceRecordsByUser,
+            'attendance_selfie_files' => count($attendanceSelfieFiles),
+            'attendance_selfie_bytes' => array_sum(array_column($attendanceSelfieFiles, 'size')),
             'target_avatar_files' => $avatars, 'subscription_state' => $subscriptionState];
     }
 
@@ -355,6 +381,7 @@ class DeleteUserPermanently
         foreach ($storeIds as $storeId) {
             $directories[] = [$mediaDisk, "media/stores/{$storeId}"];
             $directories[] = ['local', "payment-evidence/stores/{$storeId}"];
+            $directories[] = ['local', "attendance/stores/{$storeId}"];
             $directories[] = ['local', "imports/stores/{$storeId}"];
         }
         foreach ($userIds as $userId) {
@@ -362,6 +389,22 @@ class DeleteUserPermanently
         }
 
         return $directories;
+    }
+
+    /** @return list<string> */
+    private function validAttendanceDirectories(mixed $directories): array
+    {
+        if (! is_array($directories)) {
+            throw new \RuntimeException('Manifest selfie absensi tidak valid.');
+        }
+
+        foreach ($directories as $directory) {
+            if (! is_string($directory) || preg_match('#^attendance/stores/[1-9][0-9]*/[0-9a-fA-F-]{36}$#', $directory) !== 1) {
+                throw new \RuntimeException('Path selfie absensi pada manifest tidak valid.');
+            }
+        }
+
+        return array_values(array_unique($directories));
     }
 
     /** @return list<int> */

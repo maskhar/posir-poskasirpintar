@@ -37,8 +37,9 @@ class RolePermissionSeeder extends Seeder
     ];
 
     public const ROLES = [
-        'owner' => self::PERMISSIONS, // akses penuh di dalam tokonya
-        'cashier' => ['sync.push', 'sync.pull', 'cashier.session', 'pos.use'],
+        'owner' => [...self::PERMISSIONS, 'attendance.manage'], // owner kelola outlet dan laporan
+        'cashier' => ['sync.push', 'sync.pull', 'cashier.session', 'pos.use', 'attendance.self'],
+        'employee' => ['attendance.self'],
         User::SUPERADMIN_ROLE => self::PLATFORM_PERMISSIONS,
     ];
 
@@ -49,7 +50,7 @@ class RolePermissionSeeder extends Seeder
         // Role & permission global (bukan milik satu toko).
         $registrar->setPermissionsTeamId(null);
 
-        foreach ([...self::PERMISSIONS, ...self::PLATFORM_PERMISSIONS] as $name) {
+        foreach ([...self::PERMISSIONS, 'attendance.self', 'attendance.manage', ...self::PLATFORM_PERMISSIONS] as $name) {
             Permission::findOrCreate($name);
         }
 

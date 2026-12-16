@@ -25,6 +25,9 @@ class StoreSettingsController extends Controller
                 'name' => $store->name,
                 'address' => $store->address,
                 'phone' => $store->phone,
+                'attendance_latitude' => $store->attendance_latitude,
+                'attendance_longitude' => $store->attendance_longitude,
+                'attendance_radius_m' => $store->attendance_radius_m,
                 'owner_id' => $store->owner_id,
                 'created_at' => $store->created_at,
             ],
@@ -38,7 +41,7 @@ class StoreSettingsController extends Controller
                     : $user->avatar_url,
                 'role' => $user->pivot->role,
                 'is_owner' => $user->id === $store->owner_id,
-                'can_edit' => $user->pivot->role === 'cashier'
+                'can_edit' => in_array($user->pivot->role, ['cashier', 'employee'], true)
                     && $user->isActive()
                     && ! $user->isSuperadmin()
                     && ! $user->stores()->where('stores.id', '!=', $store->id)
@@ -56,7 +59,9 @@ class StoreSettingsController extends Controller
         $store = $this->currentStore();
         $this->authorize('update', $store);
 
-        $store->forceFill($request->safe()->only(['name', 'address', 'phone']))->save();
+        $store->forceFill($request->safe()->only([
+            'name', 'address', 'phone', 'attendance_latitude', 'attendance_longitude', 'attendance_radius_m',
+        ]))->save();
 
         return back()->with('success', 'Pengaturan toko disimpan.');
     }

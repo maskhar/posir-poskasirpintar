@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Web\CashflowCategoryController;
 use App\Http\Controllers\Web\CashflowController;
+use App\Http\Controllers\Web\AttendanceReportController;
 use App\Http\Controllers\Web\CashierSessionController;
 use App\Http\Controllers\Web\CashierStockConflictController;
 use App\Http\Controllers\Web\CategoryController;
@@ -131,6 +132,9 @@ Route::middleware(['auth', EnsureOnboardingComplete::class, EnsureStoreSelected:
     // Laporan & chart
     Route::get('laporan', [ReportController::class, 'index'])->name('reports.index');
     Route::get('laporan/cetak', [ReportController::class, 'print'])->name('reports.print');
+    Route::get('laporan/absensi', [AttendanceReportController::class, 'index'])->name('reports.attendance');
+    Route::get('laporan/absensi/{attendance}/{event}/foto', [AttendanceReportController::class, 'photo'])
+        ->name('attendance.photo');
 
     // Impor/ekspor
     Route::prefix('impor-ekspor')->name('io.')->group(function () {

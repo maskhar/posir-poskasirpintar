@@ -38,7 +38,7 @@ class StoreMemberController extends Controller
                     : $user->avatar_url,
                 'role' => $user->pivot->role,
                 'is_owner' => (int) $user->id === (int) $store->owner_id,
-                'can_edit' => $user->pivot->role === 'cashier'
+                'can_edit' => in_array($user->pivot->role, ['cashier', 'employee'], true)
                     && $user->isActive()
                     && ! $user->isSuperadmin()
                     && ! $this->hasAnotherActiveStore($user, $store),
@@ -55,31 +55,36 @@ class StoreMemberController extends Controller
             $request->merge(['email' => mb_strtolower(trim($request->input('email')))]);
         }
 
+        $requestedRole = $request->input('role', 'cashier');
+        $memberLabel = $requestedRole === 'employee' ? 'Karyawan' : 'Kasir';
+
         $validated = $request->validate(
             [
                 'name' => ['required', 'string', 'max:120'],
                 'email' => ['required', 'string', 'email:rfc', 'max:255'],
                 'password' => ['nullable', 'string', 'min:12', 'confirmed'],
+                'role' => ['sometimes', 'string', 'in:cashier,employee'],
             ],
             [],
             [
-                'name' => 'nama kasir',
+                'name' => 'nama '.$memberLabel,
                 'email' => 'email',
                 'password' => 'password awal',
             ],
         );
 
-        $created = DB::transaction(function () use ($store, $validated): bool {
+        $role = $validated['role'] ?? 'cashier';
+        $created = DB::transaction(function () use ($store, $validated, $role, $memberLabel): bool {
             // Serialize invitation with another owner inviting the same user.
             $lockedStore = Store::query()->whereKey($store->id)->whereNull('archived_at')
                 ->lockForUpdate()->firstOrFail();
             $this->authorize('manageMembers', $lockedStore);
-            $cashier = User::query()->whereRaw('LOWER(email) = ?', [$validated['email']])
+            $member = User::query()->whereRaw('LOWER(email) = ?', [$validated['email']])
                 ->lockForUpdate()->first();
-            $created = $cashier === null;
-            if ($cashier) {
-                if (! $cashier->isActive() || $cashier->isSuperadmin()
-                    || $cashier->email_verified_at === null) {
+            $created = $member === null;
+            if ($member) {
+                if (! $member->isActive() || $member->isSuperadmin()
+                    || $member->email_verified_at === null) {
                     throw ValidationException::withMessages([
                         'email' => 'Akun sudah ada tetapi belum aktif/terverifikasi atau merupakan akun platform.',
                     ]);
@@ -89,8 +94,8 @@ class StoreMemberController extends Controller
                         'password' => 'Akun ini sudah ada. Jangan ubah password lewat undangan; Kasir memakai login miliknya sendiri.',
                     ]);
                 }
-                if ($cashier->stores()->whereKey($lockedStore->id)->exists()
-                    || $cashier->stores()->wherePivot('role', 'cashier')
+                if ($member->stores()->whereKey($lockedStore->id)->exists()
+                    || $member->stores()->wherePivotIn('role', ['cashier', 'employee'])
                         ->whereNull('stores.archived_at')->exists()) {
                     throw ValidationException::withMessages([
                         'email' => 'Akun ini sudah menjadi anggota toko atau sudah menjadi Kasir aktif di toko lain.',
@@ -99,10 +104,10 @@ class StoreMemberController extends Controller
             } else {
                 if (! filled($validated['password'] ?? null)) {
                     throw ValidationException::withMessages([
-                        'password' => 'Password awal wajib untuk akun Kasir baru.',
+                        'password' => "Password awal wajib untuk akun {$memberLabel} baru.",
                     ]);
                 }
-                $cashier = User::create([
+                $member = User::create([
                     'name' => trim($validated['name']),
                     'email' => $validated['email'],
                     'password' => $validated['password'],
@@ -110,23 +115,23 @@ class StoreMemberController extends Controller
                 ]);
             }
 
-            $cashier->stores()->attach($lockedStore->id, ['role' => 'cashier']);
+            $member->stores()->attach($lockedStore->id, ['role' => $role]);
             app(PermissionRegistrar::class)->setPermissionsTeamId($lockedStore->id);
-            $cashier->assignRole('cashier');
+            $member->assignRole($role);
             if (! $created) {
                 $fields = [];
-                // Verified signup pending its first shop can accept a cashier
+                // Verified signup pending its first shop can accept an employee
                 // invitation instead of accidentally provisioning an Owner.
-                if ($cashier->onboarding_status === 'pending') {
+                if ($member->onboarding_status === 'pending') {
                     $fields['onboarding_status'] = 'completed';
                 }
-                if ($cashier->current_store_id === null
-                    || ! $cashier->stores()->whereKey($cashier->current_store_id)
+                if ($member->current_store_id === null
+                    || ! $member->stores()->whereKey($member->current_store_id)
                         ->whereNull('stores.archived_at')->exists()) {
                     $fields['current_store_id'] = $lockedStore->id;
                 }
                 if ($fields !== []) {
-                    $cashier->forceFill($fields)->save();
+                    $member->forceFill($fields)->save();
                 }
             }
 
@@ -135,8 +140,8 @@ class StoreMemberController extends Controller
 
         return redirect()->route('store.members.index')
             ->with('success', $created
-                ? 'Akun Kasir baru dibuat. Sampaikan password awal secara aman. Untuk login Google, email akun baru harus diverifikasi dahulu.'
-                : 'Akun terverifikasi ditambahkan sebagai Kasir. Password dan profil lama tidak diubah.');
+                ? "Akun {$memberLabel} baru dibuat. Sampaikan password awal secara aman. Untuk login Google, email akun baru harus diverifikasi dahulu."
+                : "Akun terverifikasi ditambahkan sebagai {$memberLabel}. Password dan profil lama tidak diubah.");
     }
 
     public function update(Request $request, User $user): RedirectResponse
@@ -151,10 +156,10 @@ class StoreMemberController extends Controller
             'password' => ['nullable', 'string', 'min:12', 'confirmed'],
             'current_password' => ['required_with:password', 'nullable', 'string'],
         ], [], [
-            'name' => 'nama kasir',
+            'name' => 'nama anggota',
             'phone' => 'nomor telepon',
-            'avatar' => 'foto kasir',
-            'password' => 'password baru kasir',
+            'avatar' => 'foto anggota',
+            'password' => 'password baru anggota',
             'current_password' => 'password Owner saat ini',
         ]);
 
@@ -176,7 +181,7 @@ class StoreMemberController extends Controller
 
                 $member = $lockedStore->users()->whereKey($user->id)->firstOrFail();
                 abort_unless(
-                    $member->pivot->role === 'cashier'
+                    in_array($member->pivot->role, ['cashier', 'employee'], true)
                         && (int) $member->id !== (int) $lockedStore->owner_id
                         && $member->isActive()
                         && ! $member->isSuperadmin()

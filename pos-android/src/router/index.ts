@@ -3,7 +3,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useAccountStore } from '@/stores/account'
 import { isCloudCashier } from '@/components/layout/navItems'
 import { Network } from '@capacitor/network'
-import { cashierAllowedPath, onboardingRedirect, shouldRedirectToLocalLock } from '@/services/auth/onboardingAccess'
+import { cashierAllowedPath, employeeAllowedPath, onboardingRedirect, shouldRedirectToLocalLock } from '@/services/auth/onboardingAccess'
 
 const routes: RouteRecordRaw[] = [
   { path: '/', name: 'home', component: () => import('@/pages/HomePage.vue') },
@@ -101,6 +101,17 @@ const routes: RouteRecordRaw[] = [
     path: '/cashier',
     name: 'cashier',
     component: () => import('@/pages/cashier/CashierPage.vue'),
+  },
+
+  {
+    path: '/attendance',
+    name: 'attendance',
+    component: () => import('@/pages/attendance/AttendancePage.vue'),
+  },
+  {
+    path: '/attendance/account',
+    name: 'attendance-account',
+    component: () => import('@/pages/attendance/EmployeeAccountPage.vue'),
   },
 
   // Cashflow (Phase 4)
@@ -205,4 +216,8 @@ router.beforeEach(async (to) => {
       return { path: '/pos' }
     }
   }
+  const role = account.currentStore?.role
+  if (role === 'employee' && !employeeAllowedPath(to.path)) return { path: '/attendance' }
+  if (to.path === '/attendance' && !['employee', 'cashier'].includes(role ?? '')) return { path: '/' }
+  if (to.path === '/attendance/account' && role !== 'employee') return { path: '/' }
 })

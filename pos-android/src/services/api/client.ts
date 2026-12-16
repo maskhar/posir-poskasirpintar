@@ -172,6 +172,40 @@ export interface StoreProfile {
   logo_configured: boolean
 }
 
+export type AttendanceVerificationStatus = 'verified' | 'outside_geofence' | 'low_accuracy' | 'location_unverified'
+
+export interface AttendanceRecord {
+  id: string
+  store_id: string | number
+  user_id: string | number
+  work_date: string
+  check_in_at: string | number
+  check_out_at: string | number | null
+  check_in_latitude: number | null
+  check_in_longitude: number | null
+  check_in_accuracy_m: number | null
+  check_in_distance_m: number | null
+  check_in_verification_status: AttendanceVerificationStatus
+  check_out_latitude: number | null
+  check_out_longitude: number | null
+  check_out_accuracy_m: number | null
+  check_out_distance_m: number | null
+  check_out_verification_status: AttendanceVerificationStatus | null
+}
+
+export interface AttendanceResponse {
+  attendance: AttendanceRecord | null
+}
+
+export interface AttendanceActionInput {
+  idempotency_key: string
+  latitude: number
+  longitude: number
+  accuracy_m: number
+  device_recorded_at: number
+  selfie: Blob
+}
+
 export interface SessionRefundReport {
   session_id: string
   refunds: Pick<SaleRefundRecord, 'id' | 'sale_id' | 'amount' | 'method' | 'refunded_at'>[]
@@ -409,6 +443,41 @@ export class ApiClient {
       throw new ApiError(response.status, d.message || `Error ${response.status}`, d.errors)
     }
     return data as T
+  }
+
+  /** Returns today's attendance record for the currently authenticated employee/cashier. */
+  attendanceCurrent(): Promise<AttendanceResponse> {
+    return this.request('GET', '/attendance/current')
+  }
+
+  private attendanceMutation(
+    action: 'check-in' | 'check-out',
+    input: AttendanceActionInput,
+  ): Promise<AttendanceResponse> {
+    const headers: Record<string, string> = { Accept: 'application/json' }
+    const token = this.ctx.token()
+    const device = this.ctx.deviceId()
+    const store = this.ctx.storeId()
+    if (!token || !device || !store) throw new Error('Login dan outlet aktif diperlukan untuk absensi.')
+    headers.Authorization = `Bearer ${token}`
+    headers['X-Device-Id'] = device
+    headers['X-Store-Id'] = String(store)
+    const body = new FormData()
+    body.append('idempotency_key', input.idempotency_key)
+    body.append('latitude', String(input.latitude))
+    body.append('longitude', String(input.longitude))
+    body.append('accuracy_m', String(input.accuracy_m))
+    body.append('device_recorded_at', String(input.device_recorded_at))
+    body.append('selfie', input.selfie, `attendance-${action}.jpg`)
+    return this.multipartRequest(`/attendance/${action}`, body, headers, store)
+  }
+
+  attendanceCheckIn(input: AttendanceActionInput): Promise<AttendanceResponse> {
+    return this.attendanceMutation('check-in', input)
+  }
+
+  attendanceCheckOut(input: AttendanceActionInput): Promise<AttendanceResponse> {
+    return this.attendanceMutation('check-out', input)
   }
 
   // ── Auth ────────────────────────────────────────────────────────────────

@@ -8,7 +8,9 @@ import { visibleNavItems, isCloudCashier, isNavActive } from './navItems'
 const route = useRoute()
 const account = useAccountStore()
 const cashier = computed(() => isCloudCashier(account))
-const items = computed(() => visibleNavItems(cashier.value))
+const employee = computed(() => account.isAuthenticated && account.currentStore?.role === 'employee')
+const items = computed(() => visibleNavItems(cashier.value, false, employee.value))
+const homePath = computed(() => employee.value ? '/attendance' : cashier.value ? '/pos' : '/')
 </script>
 
 <template>
@@ -17,7 +19,7 @@ const items = computed(() => visibleNavItems(cashier.value))
   >
     <!-- Profil toko -->
     <RouterLink
-      :to="cashier ? '/pos' : '/'"
+      :to="homePath"
       class="flex items-center gap-3 border-b border-border px-4 py-4 pt-[max(1rem,env(safe-area-inset-top))]"
     >
       <div class="flex size-10 items-center justify-center overflow-hidden rounded-xl">

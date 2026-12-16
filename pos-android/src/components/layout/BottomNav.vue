@@ -8,13 +8,14 @@ import { visibleNavItems, isCloudCashier, isNavActive } from './navItems'
 const route = useRoute()
 const account = useAccountStore()
 const cashier = computed(() => isCloudCashier(account))
-const items = computed(() => visibleNavItems(cashier.value, true))
+const employee = computed(() => account.isAuthenticated && account.currentStore?.role === 'employee')
+const items = computed(() => visibleNavItems(cashier.value, true, employee.value))
 </script>
 
 <template>
   <nav
     class="sticky bottom-0 z-30 grid border-t border-border bg-card/95 backdrop-blur pb-[env(safe-area-inset-bottom)] md:hidden"
-    :class="cashier ? 'grid-cols-4' : 'grid-cols-5'"
+    :style="{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }"
   >
     <RouterLink
       v-for="item in items"

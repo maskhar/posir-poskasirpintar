@@ -14,13 +14,13 @@ class UserLifecyclePurge extends Model
     protected $fillable = [
         'id', 'actor_user_id', 'subject_fingerprint', 'store_ids',
         'avatar_user_ids', 'stores_deleted', 'users_deleted', 'media_disk',
-        'backup_reference', 'reason', 'status', 'cleanup_error', 'completed_at',
+        'attendance_photo_directories', 'backup_reference', 'reason', 'status', 'cleanup_error', 'completed_at',
     ];
 
     protected function casts(): array
     {
         return [
-            'store_ids' => 'array', 'avatar_user_ids' => 'array',
+            'store_ids' => 'array', 'avatar_user_ids' => 'array', 'attendance_photo_directories' => 'array',
             'completed_at' => 'datetime',
         ];
     }

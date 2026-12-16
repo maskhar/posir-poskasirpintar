@@ -9,12 +9,13 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 class AdminStoreReportLifecycleController extends Controller
 {
     private const REPORT_TABLES = [
-        'sale_void_approval_requests', 'sale_voids', 'sale_refunds', 'sale_payment_evidence',
+        'attendance_records', 'sale_void_approval_requests', 'sale_voids', 'sale_refunds', 'sale_payment_evidence',
         'cashier_sale_stock_movements', 'cashier_stock_conflicts', 'web_pos_idempotency',
         'sync_accepted_envelopes', 'sale_items', 'sales', 'cashflow_entries', 'cashier_sessions',
         'legacy_sync_previews',
@@ -23,15 +24,30 @@ class AdminStoreReportLifecycleController extends Controller
     public function impact(Store $store, RotateStore $rotateStore): JsonResponse
     {
         $counts = $rotateStore->impact($store);
+        $attendancePhotos = $this->attendancePhotoImpact((int) $store->id);
 
         return response()->json([
             'store_id' => (int) $store->id,
             'store_name' => $store->name,
             'archived' => $store->archived_at !== null,
             'counts' => $counts,
+            'private_attendance_photos' => $attendancePhotos,
             'impact_fingerprint' => $rotateStore->impactHash($counts),
-            'warning' => 'Reset membuat ID outlet baru. Produk, stok, variasi, gambar, anggota, dan pengaturan dipindahkan. Riwayat transaksi, void/refund, sesi kasir, bukti bayar, dan arus kas outlet lama dihapus. Perangkat offline dengan ID lama harus sinkron sebelum reset; antreannya akan ditolak setelah ID lama diarsipkan.',
+            'warning' => 'Reset membuat ID outlet baru. Produk, stok, variasi, gambar, anggota, dan pengaturan dipindahkan. Riwayat transaksi, void/refund, sesi kasir, bukti bayar, absensi beserta selfie, dan arus kas outlet lama dihapus. Perangkat offline dengan ID lama harus sinkron sebelum reset; antreannya akan ditolak setelah ID lama diarsipkan.',
         ]);
+    }
+
+    /** @return array{files:int,bytes:int} */
+    private function attendancePhotoImpact(int $storeId): array
+    {
+        $disk = Storage::disk('local');
+        $files = $disk->allFiles("attendance/stores/{$storeId}");
+        $bytes = 0;
+        foreach ($files as $file) {
+            $bytes += $disk->size($file);
+        }
+
+        return ['files' => count($files), 'bytes' => $bytes];
     }
 
     public function reset(Request $request, Store $store, RotateStore $rotateStore): RedirectResponse

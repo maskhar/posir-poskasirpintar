@@ -22,7 +22,7 @@ interface Member {
 }
 
 const props = defineProps<{
-  store: { id: number; name: string; owner_id: number; created_at: string; address?: string | null; phone?: string | null }
+  store: { id: number; name: string; owner_id: number; created_at: string; address?: string | null; phone?: string | null; attendance_latitude?: number | string | null; attendance_longitude?: number | string | null; attendance_radius_m?: number | null }
   members: Member[]
   can_update: boolean
   destructive_actions_enabled: boolean
@@ -35,12 +35,17 @@ const form = useForm({
   name: props.store.name,
   address: props.store.address ?? '',
   phone: props.store.phone ?? '',
+  attendance_latitude: props.store.attendance_latitude == null ? '' : String(props.store.attendance_latitude),
+  attendance_longitude: props.store.attendance_longitude == null ? '' : String(props.store.attendance_longitude),
+  attendance_radius_m: props.store.attendance_radius_m ?? 100,
 })
+const locationMessage = ref('')
 type LifecycleAction = 'report_reset' | 'hard_reset' | 'delete'
 interface LifecycleImpact {
   store_id: number
   store_name: string
   counts: Record<string, number>
+  private_attendance_photos?: { files: number; bytes: number }
   impact_hash: string
   warning: string
   backup_warning: string
@@ -55,13 +60,35 @@ const lifecycleForms = {
   delete: useForm({ confirmation_name: '', confirmation_phrase: '', password: '', reason: '', backup_reference: '', acknowledge_irreversible: false, impact_hash: '' }),
 }
 
-const ROLE_LABELS: Record<string, string> = { owner: 'Pemilik', cashier: 'Kasir' }
+const ROLE_LABELS: Record<string, string> = { owner: 'Pemilik', cashier: 'Kasir', employee: 'Karyawan · Absensi' }
 
 function switchOutlet(id: number) {
   if (id === props.store.id) return
   // The current page owns store-scoped form state; reset it after switching
   // so fields from the previous outlet cannot be saved to this one.
   router.post(route('stores.switch', id), {}, { preserveScroll: true, preserveState: false })
+}
+
+function useCurrentLocation() {
+  locationMessage.value = ''
+  if (!navigator.geolocation) {
+    locationMessage.value = 'Perangkat atau browser tidak mendukung lokasi.'
+    return
+  }
+
+  navigator.geolocation.getCurrentPosition(
+    ({ coords }) => {
+      form.attendance_latitude = coords.latitude.toFixed(7)
+      form.attendance_longitude = coords.longitude.toFixed(7)
+      locationMessage.value = `Lokasi terisi. Akurasi perangkat ±${Math.round(coords.accuracy)} m; periksa pin sebelum menyimpan.`
+    },
+    (error) => {
+      locationMessage.value = error.code === error.PERMISSION_DENIED
+        ? 'Izin lokasi ditolak. Izinkan lokasi atau masukkan koordinat manual.'
+        : 'Lokasi gagal dibaca. Coba lagi atau masukkan koordinat manual.'
+    },
+    { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 },
+  )
 }
 
 async function openLifecycleAction(action: LifecycleAction) {
@@ -129,12 +156,19 @@ const lifecycleLabels: Record<string, string> = {
   cashier_sale_stock_movements: 'Pergerakan stok penjualan', cashier_stock_conflicts: 'Konflik stok',
   web_pos_idempotency: 'Kunci transaksi POS Web', sync_accepted_envelopes: 'Riwayat sinkronisasi',
   sale_items: 'Rincian transaksi', sales: 'Transaksi', cashflow_entries: 'Arus kas',
-  cashier_sessions: 'Sesi kasir', legacy_sync_previews: 'Pratinjau pemulihan lama',
+  cashier_sessions: 'Sesi kasir', attendance_records: 'Riwayat absensi',
+  legacy_sync_previews: 'Pratinjau pemulihan lama',
   categories: 'Kategori produk', products: 'Produk dan stok', media: 'Gambar dan media produk',
   cashflow_categories: 'Kategori arus kas', store_pos_settings: 'Pengaturan outlet',
   discount_vouchers: 'Voucher', modifier_groups: 'Grup variasi',
   modifier_options: 'Pilihan variasi', product_modifier_groups: 'Hubungan variasi produk',
 }
+const lifecycleImpactRows = computed(() => [
+  ...Object.entries(lifecycleImpact.value?.counts ?? {}).map(([key, count]) => [lifecycleLabels[key] ?? key, count] as const),
+  ...(lifecycleImpact.value?.private_attendance_photos
+    ? [['Foto selfie absensi', lifecycleImpact.value.private_attendance_photos.files] as const]
+    : []),
+])
 </script>
 
 <template>
@@ -182,6 +216,28 @@ const lifecycleLabels: Record<string, string> = {
             <Input v-model.trim="form.phone" type="tel" autocomplete="tel" inputmode="tel" :disabled="!can_update" placeholder="08xxxxxxxxxx" />
           </FormField>
 
+          <div class="space-y-3 border-t border-border pt-4">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 class="text-sm font-semibold text-ink">Titik lokasi absensi</h3>
+                <p class="mt-1 text-xs text-ink-muted">Lokasi ini jadi acuan jarak saat Kasir atau karyawan absen.</p>
+              </div>
+              <Button type="button" variant="outline" :disabled="!can_update" @click="useCurrentLocation">Gunakan lokasi perangkat</Button>
+            </div>
+            <p v-if="locationMessage" class="text-xs text-ink-muted" role="status">{{ locationMessage }}</p>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <FormField label="Latitude" hint="Contoh: -6.2000000" :error="form.errors.attendance_latitude">
+                <Input v-model="form.attendance_latitude" type="number" min="-90" max="90" step="0.0000001" :disabled="!can_update" :invalid="!!form.errors.attendance_latitude" inputmode="decimal" />
+              </FormField>
+              <FormField label="Longitude" hint="Contoh: 106.8166667" :error="form.errors.attendance_longitude">
+                <Input v-model="form.attendance_longitude" type="number" min="-180" max="180" step="0.0000001" :disabled="!can_update" :invalid="!!form.errors.attendance_longitude" inputmode="decimal" />
+              </FormField>
+            </div>
+            <FormField label="Radius verifikasi (meter)" hint="Jarak di luar radius akan ditandai untuk pemeriksaan Owner." :error="form.errors.attendance_radius_m">
+              <Input v-model.number="form.attendance_radius_m" type="number" min="25" max="5000" step="1" :disabled="!can_update" :invalid="!!form.errors.attendance_radius_m" inputmode="numeric" />
+            </FormField>
+          </div>
+
           <p v-if="!can_update" class="text-xs text-ink-subtle">
             Hanya pemilik toko yang bisa mengubah pengaturan ini.
           </p>
@@ -226,7 +282,7 @@ const lifecycleLabels: Record<string, string> = {
         </ul>
 
         <div class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-sunken px-3 py-3">
-          <p class="text-xs text-ink-muted">Tambahkan kasir yang akan masuk ke aplikasi POS dengan akun sendiri.</p>
+          <p class="text-xs text-ink-muted">Tambahkan Kasir untuk POS atau Karyawan khusus absensi; tiap anggota memakai akun sendiri.</p>
           <Button
             v-if="can_update"
             as="link"
@@ -271,7 +327,7 @@ const lifecycleLabels: Record<string, string> = {
           <div class="min-w-0 flex-1">
             <h2 class="text-base font-semibold text-ink">{{ activeActionLabel }} · {{ store.name }}</h2>
             <p class="mt-1 text-sm text-ink-muted">
-              {{ activeLifecycleAction === 'report_reset' ? 'Laporan transaksi dihapus dari outlet aktif. Produk, stok, variasi, voucher, dan pengaturan dipindahkan ke outlet dengan ID baru.' : activeLifecycleAction === 'hard_reset' ? 'Semua data outlet, termasuk produk, gambar, transaksi, sesi, dan pengaturan akan dihapus. Outlet pengganti memakai ID baru.' : 'Outlet dan seluruh data tenant dihapus permanen. Akun Owner, akun anggota/kasir, dan outlet lain tidak ikut dihapus; anggota tanpa outlet lain kehilangan akses POS sampai ditambahkan ke outlet aktif.' }}
+              {{ activeLifecycleAction === 'report_reset' ? 'Laporan transaksi, sesi, void/refund, arus kas, dan absensi beserta foto selfie dihapus. Produk, stok, variasi, voucher, dan pengaturan dipindahkan ke outlet dengan ID baru.' : activeLifecycleAction === 'hard_reset' ? 'Semua data outlet, termasuk produk, gambar, transaksi, absensi, foto selfie, sesi, dan pengaturan akan dihapus. Outlet pengganti memakai ID baru.' : 'Outlet dan seluruh data tenant, termasuk riwayat absensi serta foto selfie, dihapus permanen. Akun Owner, akun anggota/kasir, dan outlet lain tidak ikut dihapus; anggota tanpa outlet lain kehilangan akses POS sampai ditambahkan ke outlet aktif.' }}
             </p>
           </div>
         </div>
@@ -286,7 +342,7 @@ const lifecycleLabels: Record<string, string> = {
           <div class="max-h-36 overflow-y-auto rounded-xl border border-border p-3">
             <p class="mb-2 text-xs font-semibold text-ink">Jumlah data saat ini</p>
             <ul class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-ink-muted sm:grid-cols-3">
-              <li v-for="(count, table) in lifecycleImpact.counts" :key="table">{{ lifecycleLabels[table] ?? table }}: {{ count.toLocaleString('id-ID') }}</li>
+              <li v-for="[label, count] in lifecycleImpactRows" :key="label">{{ label }}: {{ count.toLocaleString('id-ID') }}</li>
             </ul>
           </div>
 
@@ -307,7 +363,7 @@ const lifecycleLabels: Record<string, string> = {
           </FormField>
           <label class="flex items-start gap-2 rounded-xl border border-danger/30 p-3 text-xs text-ink">
             <input v-model="activeLifecycleForm.acknowledge_irreversible" type="checkbox" class="mt-0.5 size-4 accent-red-600" />
-            <span>Saya memahami tindakan ini permanen, sudah memastikan sinkronisasi perangkat dan memiliki backup di luar sistem.</span>
+            <span>Saya memahami riwayat absensi dan foto selfie ikut terhapus untuk tindakan ini, sudah memastikan sinkronisasi perangkat dan memiliki backup di luar sistem.</span>
           </label>
           <div class="flex flex-wrap justify-end gap-2 pt-1">
             <Button type="button" variant="ghost" :disabled="activeActionIsProcessing" @click="closeLifecycleAction">Batal</Button>

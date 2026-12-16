@@ -63,6 +63,7 @@ interface LifecycleImpact {
   members: number
   public_images: { files: number; bytes: number }
   private_payment_evidence: { files: number; bytes: number }
+  private_attendance_photos?: { files: number; bytes: number }
   import_previews: { files: number; bytes: number }
   warning: string
   backup_warning: string
@@ -118,6 +119,9 @@ const lifecycleImpactRows = computed(() => lifecycleImpact.value ? [
   ['Catatan sinkronisasi', lifecycleImpact.value.counts.sync_accepted_envelopes],
   ['Gambar katalog', `${lifecycleImpact.value.public_images.files} file · ${formatNumber(lifecycleImpact.value.public_images.bytes)} byte`],
   ['Bukti pembayaran privat', `${lifecycleImpact.value.private_payment_evidence.files} file · ${formatNumber(lifecycleImpact.value.private_payment_evidence.bytes)} byte`],
+  ...(lifecycleImpact.value.private_attendance_photos
+    ? [['Foto selfie absensi', `${lifecycleImpact.value.private_attendance_photos.files} file · ${formatNumber(lifecycleImpact.value.private_attendance_photos.bytes)} byte`] as const]
+    : []),
   ['File pratinjau impor', `${lifecycleImpact.value.import_previews.files} file · ${formatNumber(lifecycleImpact.value.import_previews.bytes)} byte`],
   ['Anggota toko', lifecycleImpact.value.members],
 ] : [])
@@ -335,7 +339,7 @@ function closeLifecycleAction() {
           <p v-if="lifecycleImpact.warning" class="text-sm text-ink-muted" role="note">{{ lifecycleImpact.warning }}</p>
           <p v-if="lifecycleImpact.backup_warning" class="text-sm text-ink-muted" role="note">{{ lifecycleImpact.backup_warning }}</p>
           <p class="text-sm text-ink-muted" role="note">Berkas pratinjau impor lama tanpa ID toko tidak masuk hitungan; file itu dibersihkan setelah berumur 24 jam saat pratinjau impor berikutnya dibuat.</p>
-          <p class="rounded-xl border border-danger/40 bg-danger/10 p-3 text-sm text-ink" role="alert">{{ hardResetOpen ? 'Reset mengarsipkan ID lama, menghapus data bisnis, gambar katalog, bukti bayar toko, dan file pratinjau impor toko, lalu membuat toko kosong dengan ID baru. Antrean offline pada perangkat lama tidak boleh dipindahkan.' : 'Penghapusan menghapus data database dan file tenant toko ini secara permanen. Akun pengguna, foto profil akun, serta toko lain tetap ada. Salinan pada backup tidak otomatis terhapus.' }}</p>
+          <p class="rounded-xl border border-danger/40 bg-danger/10 p-3 text-sm text-ink" role="alert">{{ hardResetOpen ? 'Reset mengarsipkan ID lama, menghapus data bisnis, gambar katalog, bukti bayar, riwayat absensi dan foto selfie, serta file pratinjau impor toko, lalu membuat toko kosong dengan ID baru. Antrean offline pada perangkat lama tidak boleh dipindahkan.' : 'Penghapusan menghapus data database dan file tenant toko ini secara permanen, termasuk riwayat absensi dan foto selfie. Akun pengguna, foto profil akun, serta toko lain tetap ada. Salinan pada backup tidak otomatis terhapus.' }}</p>
 
           <form v-if="hardResetOpen" class="space-y-3" @submit.prevent="submitHardReset">
             <label class="block space-y-1.5"><span class="text-sm font-medium text-ink">Ketik nama toko persis: {{ store.name }}</span><Input v-model="hardResetForm.confirmation_name" autocomplete="off" required :invalid="!!hardResetForm.errors.confirmation_name" /><span v-if="hardResetForm.errors.confirmation_name" class="text-xs text-danger" role="alert">{{ hardResetForm.errors.confirmation_name }}</span></label>
@@ -457,7 +461,7 @@ function closeLifecycleAction() {
             <label class="block space-y-1.5"><span class="text-sm font-medium text-ink">Password Superadmin saat ini</span><Input v-model="reportResetForm.password" type="password" autocomplete="current-password" required :invalid="!!reportResetForm.errors.password" /><span v-if="reportResetForm.errors.password" class="text-xs text-danger" role="alert">{{ reportResetForm.errors.password }}</span></label>
             <label class="block space-y-1.5"><span class="text-sm font-medium text-ink">Alasan reset</span><textarea v-model="reportResetForm.reason" required minlength="10" maxlength="1000" rows="3" class="min-h-20 w-full rounded-xl border border-border-strong bg-surface-raised p-3 text-sm text-ink focus:border-brand focus:outline-none" /><span v-if="reportResetForm.errors.reason" class="text-xs text-danger" role="alert">{{ reportResetForm.errors.reason }}</span></label>
             <label class="block space-y-1.5"><span class="text-sm font-medium text-ink">Referensi backup eksternal terverifikasi</span><Input v-model="reportResetForm.backup_reference" autocomplete="off" required minlength="8" maxlength="255" placeholder="ID backup / lokasi arsip terverifikasi" :invalid="!!reportResetForm.errors.backup_reference" /><span v-if="reportResetForm.errors.backup_reference" class="text-xs text-danger" role="alert">{{ reportResetForm.errors.backup_reference }}</span></label>
-            <label class="flex min-h-11 items-start gap-3 text-sm text-ink"><input v-model="reportResetForm.acknowledge_irreversible" type="checkbox" class="mt-1 size-4 rounded border-border-strong text-danger focus:ring-danger" required /><span>Saya paham riwayat transaksi, laporan, sesi kasir, void/refund, bukti pembayaran, dan arus kas outlet lama akan dihapus. Produk, variasi, stok, gambar katalog, dan pengaturan dipertahankan dengan ID outlet baru.</span></label>
+            <label class="flex min-h-11 items-start gap-3 text-sm text-ink"><input v-model="reportResetForm.acknowledge_irreversible" type="checkbox" class="mt-1 size-4 rounded border-border-strong text-danger focus:ring-danger" required /><span>Saya paham riwayat transaksi, laporan, sesi kasir, void/refund, bukti pembayaran, absensi beserta foto selfie, dan arus kas outlet lama akan dihapus. Produk, variasi, stok, gambar katalog, dan pengaturan dipertahankan dengan ID outlet baru.</span></label>
             <p v-if="reportResetForm.errors.acknowledge_irreversible" role="alert" class="text-sm text-danger">{{ reportResetForm.errors.acknowledge_irreversible }}</p>
             <div class="flex flex-wrap gap-2"><Button type="submit" variant="danger" :disabled="reportResetForm.processing || !destructive_actions_enabled || reportResetImpact.archived || !reportResetForm.impact_fingerprint || reportResetForm.confirmation_name !== store.name || reportResetForm.confirmation_phrase !== `RESET LAPORAN ${store.id}` || !reportResetForm.password || reportResetForm.reason.length < 10 || reportResetForm.backup_reference.length < 8 || !reportResetForm.acknowledge_irreversible">{{ reportResetForm.processing ? 'Mereset…' : 'Reset laporan dan rotasi ID outlet' }}</Button><Button variant="ghost" :disabled="reportResetForm.processing" @click="reportResetOpen = false; reportResetForm.reset()">Batal</Button></div>
           </form>

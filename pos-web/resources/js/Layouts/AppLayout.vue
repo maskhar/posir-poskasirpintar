@@ -48,6 +48,7 @@ const ALL_NAV = [
   { name: 'payment-evidence.index', label: 'Bukti Pembayaran', icon: ClipboardCheck, ownerOnly: true },
   { name: 'cashflow.index', label: 'Arus Kas', icon: Wallet, permission: 'cashflow.manage' },
   { name: 'reports.index', label: 'Laporan', icon: BarChart3, permission: 'reports.view' },
+  { name: 'reports.attendance', label: 'Absensi', icon: ClipboardCheck, permission: 'attendance.manage' },
   {
     name: 'io.index',
     label: 'Impor/Ekspor',

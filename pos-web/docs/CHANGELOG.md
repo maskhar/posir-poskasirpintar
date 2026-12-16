@@ -5,6 +5,14 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/) & [SemVer](http
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-16
+
+### Added — Absensi karyawan dan lokasi outlet
+- Role Karyawan (`employee`) hanya dapat mengakses absensi; Kasir mendapat akses POS dan absensi.
+- Owner dapat mengatur titik koordinat dan radius absensi tiap outlet.
+- Dashboard Owner menampilkan riwayat absensi dengan waktu, lokasi, status verifikasi, dan bukti selfie privat.
+- Versi POSIR Web dinaikkan ke 0.7.0; versi APK mengikuti rilis Android terpisah.
+
 ## [0.6.0] - 2026-12-16
 
 ### Added — Siklus outlet dan waktu tutup sesi

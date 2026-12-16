@@ -26,7 +26,7 @@ const props = defineProps<{
   edit_member_id?: number | null
 }>()
 
-const form = useForm({ name: '', email: '', password: '', password_confirmation: '' })
+const form = useForm({ name: '', email: '', role: 'cashier' as 'cashier' | 'employee', password: '', password_confirmation: '' })
 const editingMemberId = ref<number | null>(null)
 const editForm = useForm({ name: '', phone: '', avatar: null as File | null, password: '', password_confirmation: '', current_password: '' })
 const editingMember = computed(() => props.members.find(member => member.id === editingMemberId.value) ?? null)
@@ -34,7 +34,7 @@ const oneTimePassword = ref<{ name: string; email: string; password: string } | 
 const passwordCopied = ref(false)
 
 function submit() {
-  const newCredentials = { name: form.name, email: form.email, password: form.password }
+  const newCredentials = { name: form.name, email: form.email, role: form.role, password: form.password }
   form.post(route('store.members.store'), {
     preserveScroll: true,
     onSuccess: () => {
@@ -135,10 +135,18 @@ watch(() => props.edit_member_id, id => {
         </div>
         <p v-if="!passwordCopied" class="mt-2 text-xs text-ink-subtle">Password tidak dikirim otomatis dan tidak dapat dilihat lagi setelah pesan ini ditutup.</p>
       </Card>
-      <Card title="Tambah kasir POS" :description="`Akun Kasir hanya mendapat akses ke ${store.name}.`">
+      <Card title="Tambah anggota toko" :description="`${form.role === 'employee' ? 'Karyawan hanya mendapat akses absensi' : 'Kasir mendapat akses POS dan absensi'} di ${store.name}.`">
         <form class="space-y-4" @submit.prevent="submit">
-          <FormField label="Nama kasir" :error="form.errors.name" required>
+          <FormField label="Nama karyawan" :error="form.errors.name" required>
             <Input id="cashier-name" v-model="form.name" autocomplete="name" :invalid="!!form.errors.name" />
+          </FormField>
+
+          <FormField label="Role anggota" :error="form.errors.role" required>
+            <select id="member-role" v-model="form.role" class="h-11 w-full rounded-xl border border-border-strong bg-surface-raised px-3 text-sm text-ink focus:border-brand focus:outline-none">
+              <option value="cashier">Kasir · POS dan absensi</option>
+              <option value="employee">Karyawan · absensi saja</option>
+            </select>
+            <p v-if="form.errors.role" class="mt-1 text-xs text-danger" role="alert">{{ form.errors.role }}</p>
           </FormField>
 
           <FormField label="Email untuk login" :error="form.errors.email" required>
@@ -177,11 +185,11 @@ watch(() => props.edit_member_id, id => {
 
           <div class="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
             <div class="min-w-0">
-              <Badge tone="neutral">Role: Kasir · 1 toko</Badge>
-              <p class="mt-1 text-[11px] text-ink-subtle">Akses toko lain tidak ikut diberikan.</p>
+            <Badge tone="neutral">Role: {{ form.role === 'employee' ? 'Karyawan · absensi' : 'Kasir · POS + absensi' }} · 1 toko</Badge>
+            <p class="mt-1 text-[11px] text-ink-subtle">Akses hanya untuk outlet ini.</p>
             </div>
             <Button type="submit" :disabled="form.processing || !form.name.trim() || !form.email.trim()">
-              {{ form.processing ? 'Membuat akun…' : 'Buat akun kasir' }}
+              {{ form.processing ? 'Membuat akun…' : (form.role === 'employee' ? 'Buat akun karyawan' : 'Buat akun Kasir') }}
             </Button>
           </div>
         </form>
@@ -215,7 +223,7 @@ watch(() => props.edit_member_id, id => {
             </div>
             <Badge :tone="member.is_owner ? 'brand' : 'neutral'">
               <Crown v-if="member.is_owner" class="size-3" aria-hidden="true" />
-              {{ member.is_owner ? 'Pemilik' : 'Kasir' }}
+              {{ member.is_owner ? 'Pemilik' : (member.role === 'employee' ? 'Karyawan · Absensi' : 'Kasir · POS + Absensi') }}
             </Badge>
             <Button
               v-if="member.can_edit"

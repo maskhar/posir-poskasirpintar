@@ -1,7 +1,7 @@
 {
   "name": "carubra-pos",
   "private": true,
-  "version": "0.3.40",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
     "copy:wasm": "node -e \"require('fs').copyFileSync('node_modules/sql.js/dist/sql-wasm.wasm','public/assets/sql-wasm.wasm')\"",
@@ -22,6 +22,7 @@
     "@capacitor/camera": "^8.2.2",
     "@capacitor/core": "^8.5.0",
     "@capacitor/filesystem": "^8.1.2",
+    "@capacitor/geolocation": "^8.2.6",
     "@capacitor/network": "^8.0.1",
     "@capacitor/share": "^8.0.1",
     "@capgo/capacitor-social-login": "^8.3.40",

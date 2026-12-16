@@ -419,6 +419,69 @@ snapshot tidak menggantikan validasi segar saat completion.
 
 ---
 
+### Absensi — `GET /attendance/current`, `POST /attendance/check-in`, `POST /attendance/check-out`
+
+Endpoint memakai Bearer token, user aktif, onboarding selesai, outlet aktif, dan
+permission `attendance.self`. Role yang boleh memakai endpoint: **Kasir** dan
+**Karyawan**. Owner hanya mengelola lokasi dan membaca laporan di web; Owner tidak
+melakukan absensi lewat endpoint ini. Endpoint ini online-only: server wajib
+menerima permintaan dan menyimpan selfie sebelum aplikasi menandai absensi selesai.
+Jika offline/gagal, klien boleh menyimpan antrean lokal dan retry idempoten; jangan
+menampilkan status absensi tersimpan di server sebelum respons sukses.
+
+`GET /attendance/current` mengembalikan sesi terbuka, atau absensi terakhir hari ini
+bila sudah check-out:
+
+```json
+{ "attendance": null }
+```
+
+Check-in dan check-out menerima `multipart/form-data`:
+
+| Field | Tipe | Aturan |
+|---|---|---|
+| `idempotency_key` | UUID | Kunci unik per event; retry payload persis aman. Kunci sama dengan payload berbeda mendapat `409`. |
+| `latitude` / `longitude` | number | Koordinat WGS84, rentang -90..90 / -180..180. |
+| `accuracy_m` | number | Akurasi perangkat; di atas 50 m diberi status `low_accuracy`. |
+| `device_recorded_at` | integer|null | Epoch ms lokal opsional untuk diagnostik; bukan waktu resmi. |
+| `selfie` | image | JPG/PNG/WebP, wajib, maksimal 5 MB. Kamera depan diminta oleh aplikasi; server memvalidasi file gambar, bukan arah kamera. |
+
+Server menetapkan waktu check-in/check-out dalam epoch milliseconds; jam perangkat
+tidak menentukan waktu resmi. Satu shift per user/outlet/hari. Sesi terbuka yang
+belum check-out dan check-in kedua di hari yang sama ditolak dengan `409`. Check-in
+sukses memberi `201`; retry persis mengembalikan `200`; check-out memberi `200`.
+
+Status geofence per event: `verified` berarti akurasi ≤50 m dan jarak ≤ radius
+outlet; `outside_geofence` berarti di luar radius; `low_accuracy` berarti akurasi
+lebih buruk dari 50 m; `location_unverified` berarti Owner belum mengatur koordinat
+outlet. Status selain `verified` tetap dicatat sebagai bukti, tetapi tidak boleh
+ditampilkan sebagai absensi terverifikasi. GPS bukan perlindungan anti-spoof.
+
+Selfie disimpan privat di storage backend dengan scope outlet dan ID absensi. API
+tidak mengembalikan path ataupun hash selfie. Owner melihat foto melalui laporan web
+yang memeriksa keanggotaan outlet dan `attendance.manage`; file dikirim privat,
+`no-store`, tanpa URL publik. Hard reset, reset laporan, hapus outlet, dan hapus user
+permanen harus membersihkan record/foto yang berada dalam scope tindakan.
+
+### Profil outlet — koordinat absensi
+
+`GET /stores/{store}/profile` mengembalikan tambahan field berikut agar klien dapat
+menjelaskan status verifikasi lokasi:
+
+```json
+{
+  "attendance_latitude": -6.2,
+  "attendance_longitude": 106.8,
+  "attendance_radius_m": 100
+}
+```
+
+Koordinat dan radius dikelola Owner melalui pengaturan outlet web. Nilai koordinat
+`null` berarti lokasi absensi belum diatur dan absensi tidak dapat dianggap
+terverifikasi. Radius bawaan 100 meter.
+
+---
+
 ## 4. Media
 
 `media` disync seperti entity lain tapi byte gambar diperlakukan khusus:
@@ -650,11 +713,14 @@ tersedia untuk riwayat Refund lama (read-only).
 
 ## 7. RBAC (ringkas)
 
-Role per-toko (spatie teams=store): `owner`, `cashier`. Permission:
+Role per-toko (spatie teams=store): `owner`, `cashier`, `employee`. Permission:
 `sync.push`, `sync.pull`, `catalog.manage`, `reports.view`, `cashier.session`,
 `cashflow.manage`, `sale.void`.
 `cashier` boleh `sync.*` + `cashier.session` + `cashflow.manage`, tapi tidak
 `catalog.manage`. Route sync butuh `sync.push`/`sync.pull`; kurang izin → `403`.
+`employee` hanya mendapat `attendance.self`; middleware toko menolak seluruh route
+bisnis/API lain untuk role ini. Owner mendapat `attendance.manage` untuk pengaturan
+absensi dan laporan web.
 
 Di luar toko ada role platform **`superadmin`** (permission `platform.manage`,
 `donation.manage`) yang hanya dipakai UI web `/admin` — tidak ada endpoint API v1 yang

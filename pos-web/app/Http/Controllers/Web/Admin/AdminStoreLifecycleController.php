@@ -25,7 +25,7 @@ class AdminStoreLifecycleController extends Controller
     private const TENANT_TABLES = [
         // Children first: the hard-reset path retains the archived store row,
         // so ON DELETE CASCADE cannot clean these tenant-scoped rows for us.
-        'sale_void_approval_requests', 'sale_voids', 'sale_refunds',
+        'attendance_records', 'sale_void_approval_requests', 'sale_voids', 'sale_refunds',
         'sale_payment_evidence', 'product_modifier_groups', 'modifier_options',
         'legacy_sync_previews', 'cashier_sale_stock_movements', 'cashier_stock_conflicts',
         'web_pos_idempotency', 'sync_accepted_envelopes', 'sale_items', 'sales', 'cashflow_entries',
@@ -38,9 +38,11 @@ class AdminStoreLifecycleController extends Controller
         $publicDisk = (string) config('sync.media_disk', 'public');
         $publicPath = "media/stores/{$store->id}";
         $privatePath = "payment-evidence/stores/{$store->id}";
+        $attendancePath = "attendance/stores/{$store->id}";
         $importPath = "imports/stores/{$store->id}";
         $publicFiles = $this->files($publicDisk, $publicPath);
         $privateFiles = $this->files('local', $privatePath);
+        $attendanceFiles = $this->files('local', $attendancePath);
         $importFiles = $this->files('local', $importPath);
         $counts = [];
         foreach (self::TENANT_TABLES as $table) {
@@ -56,6 +58,7 @@ class AdminStoreLifecycleController extends Controller
             'members' => $store->users()->count(),
             'public_images' => ['files' => count($publicFiles), 'bytes' => $this->bytes($publicDisk, $publicFiles)],
             'private_payment_evidence' => ['files' => count($privateFiles), 'bytes' => $this->bytes('local', $privateFiles)],
+            'private_attendance_photos' => ['files' => count($attendanceFiles), 'bytes' => $this->bytes('local', $attendanceFiles)],
             'import_previews' => ['files' => count($importFiles), 'bytes' => $this->bytes('local', $importFiles)],
             'warning' => 'Operasi membuat ID toko lama tidak dapat digunakan untuk sinkronisasi. Outbox di perangkat lama harus diselesaikan atau diekspor sebelum tindakan.',
             'backup_warning' => 'Salinan backup tidak ikut terhapus. backup_reference adalah konfirmasi operator, bukan verifikasi otomatis.',
@@ -290,18 +293,22 @@ class AdminStoreLifecycleController extends Controller
         try {
             $publicPath = "media/stores/{$purge->store_id}";
             $privatePath = "payment-evidence/stores/{$purge->store_id}";
+            $attendancePath = "attendance/stores/{$purge->store_id}";
             $importPath = "imports/stores/{$purge->store_id}";
             $publicRemoved = Storage::disk($purge->media_disk)->allFiles($publicPath) === []
                 || Storage::disk($purge->media_disk)->deleteDirectory($publicPath);
             $privateRemoved = Storage::disk('local')->allFiles($privatePath) === []
                 || Storage::disk('local')->deleteDirectory($privatePath);
+            $attendanceRemoved = Storage::disk('local')->allFiles($attendancePath) === []
+                || Storage::disk('local')->deleteDirectory($attendancePath);
             $importsRemoved = Storage::disk('local')->allFiles($importPath) === []
                 || Storage::disk('local')->deleteDirectory($importPath);
             $publicRemaining = Storage::disk($purge->media_disk)->allFiles("media/stores/{$purge->store_id}");
             $privateRemaining = Storage::disk('local')->allFiles("payment-evidence/stores/{$purge->store_id}");
+            $attendanceRemaining = Storage::disk('local')->allFiles($attendancePath);
             $importsRemaining = Storage::disk('local')->allFiles($importPath);
-            if (! $publicRemoved || ! $privateRemoved || ! $importsRemoved
-                || $publicRemaining !== [] || $privateRemaining !== [] || $importsRemaining !== []) {
+            if (! $publicRemoved || ! $privateRemoved || ! $attendanceRemoved || ! $importsRemoved
+                || $publicRemaining !== [] || $privateRemaining !== [] || $attendanceRemaining !== [] || $importsRemaining !== []) {
                 throw new \RuntimeException('Scoped storage directory masih berisi file atau tidak dapat dihapus.');
             }
 

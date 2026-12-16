@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cashierAllowedPath, classifyAccountRecovery, isFirstCloudAttachment, mayClearKnownStoreCache, onboardingRedirect, shouldRedirectToLocalLock, shouldResumeSourceOutlet, unlinkedAccountSwitchHasForeignData } from '../src/services/auth/onboardingAccess.ts'
+import { cashierAllowedPath, classifyAccountRecovery, employeeAllowedPath, isFirstCloudAttachment, mayClearKnownStoreCache, onboardingRedirect, shouldRedirectToLocalLock, shouldResumeSourceOutlet, unlinkedAccountSwitchHasForeignData } from '../src/services/auth/onboardingAccess.ts'
 
 const base = { path: '/pos', authenticated: false, pending: false, restrictedDeviceMode: false, online: true }
 
@@ -53,6 +53,17 @@ test('cashier PIN lock route is allowed without redirect loop, but not for guest
   assert.equal(onboardingRedirect({ ...base, path: '/lock', restrictedDeviceMode: true, online: false }), null)
   assert.equal(shouldRedirectToLocalLock({ locked: true, path: '/onboarding', authenticated: false, pending: false }), false)
   assert.equal(onboardingRedirect({ ...base, path: '/lock' }), '/connect')
+})
+
+test('employee can access attendance and account only; cashier attendance remains allowed', () => {
+  assert.equal(employeeAllowedPath('/attendance'), true)
+  assert.equal(employeeAllowedPath('/attendance/account'), true)
+  assert.equal(employeeAllowedPath('/connect'), true)
+  assert.equal(employeeAllowedPath('/lock'), true)
+  for (const path of ['/pos', '/transactions', '/cashier', '/printer', '/settings', '/stores/select']) {
+    assert.equal(employeeAllowedPath(path), false, `${path} must be blocked for employee`)
+  }
+  assert.equal(cashierAllowedPath('/attendance'), true)
 })
 
 test('first account can preserve local data, but another pending owner cannot claim it', () => {

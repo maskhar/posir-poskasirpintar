@@ -44,6 +44,12 @@ class SetCurrentStore
         abort_if($store === null, 403, 'Toko aktif tidak ditemukan.');
         abort_if($store->archived_at !== null, 403, 'Toko telah diarsipkan dan tidak menerima transaksi atau perubahan.');
 
+        $membershipRole = (string) ($store->pivot?->role ?? '');
+        $routeUri = (string) ($request->route()?->uri() ?? '');
+        if ($membershipRole === 'employee' && ! str_starts_with($routeUri, 'api/v1/attendance/')) {
+            abort(403, 'Akun Karyawan hanya dapat memakai fitur absensi di aplikasi.');
+        }
+
         StoreContext::set($store);
         // Set eksplisit tiap request agar tidak ada kebocoran team id antar request.
         app(PermissionRegistrar::class)->setPermissionsTeamId($store->id);

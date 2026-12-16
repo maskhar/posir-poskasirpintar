@@ -3,6 +3,15 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/) & [SemVer](https://semver.org/).
 Tiap phase = satu rilis minor.
 
+## [0.4.0]
+
+### Added — Absensi karyawan dan kasir
+- Role Employee hanya mendapat menu Absensi dan Akun; Kasir mendapat menu Absensi tanpa mengubah akses POS.
+- Check-in/check-out wajib online, selfie diambil dari kamera depan (tanpa galeri), dan lokasi dicatat bersama akurasi perangkat.
+- Status verifikasi lokasi dari server ditampilkan agar lokasi di luar radius atau kurang akurat tidak dianggap valid.
+- Footer versi mengikuti `package.json`; target `versionName=0.4.0`, `versionCode=400`.
+- Build APK belum dijalankan; rilis produksi memerlukan keystore produksi yang cocok dan uji perangkat.
+
 ## [0.3.40]
 
 ### Added — POS layar penuh dan kalkulasi checkout outlet

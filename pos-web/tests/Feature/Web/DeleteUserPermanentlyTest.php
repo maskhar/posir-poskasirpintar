@@ -56,6 +56,42 @@ it('deletes a detached user, frees their email for a fresh Owner registration, a
     expect(User::query()->where('email', $target->email)->count())->toBe(1);
 });
 
+it('permanently removes cashier attendance snapshots and only that user selfie files from shared outlet', function () {
+    $admin = makeSuperadmin();
+    $admin->forceFill(['password' => 'admin-password-123456'])->save();
+    $owner = User::factory()->create();
+    $store = Store::factory()->create(['owner_id' => $owner->id]);
+    $target = User::factory()->create(['current_store_id' => $store->id]);
+    $otherCashier = User::factory()->create(['current_store_id' => $store->id]);
+    $target->stores()->attach($store->id, ['role' => 'cashier']);
+    $otherCashier->stores()->attach($store->id, ['role' => 'cashier']);
+    $targetAttendance = (string) \Illuminate\Support\Str::uuid();
+    $otherAttendance = (string) \Illuminate\Support\Str::uuid();
+    $targetPhoto = "attendance/stores/{$store->id}/{$targetAttendance}/checkin.jpg";
+    $otherPhoto = "attendance/stores/{$store->id}/{$otherAttendance}/checkin.jpg";
+    foreach ([[$targetAttendance, $target, $targetPhoto], [$otherAttendance, $otherCashier, $otherPhoto]] as [$id, $user, $photo]) {
+        DB::table('attendance_records')->insert([
+            'id' => $id, 'store_id' => $store->id, 'user_id' => $user->id,
+            'employee_name_snapshot' => $user->name, 'role_snapshot' => 'cashier',
+            'work_date' => '2026-12-16', 'check_in_at' => ms(),
+            'check_in_verification_status' => 'verified', 'check_in_photo_path' => $photo,
+            'check_in_photo_sha256' => hash('sha256', $id), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        Storage::disk('local')->put($photo, 'private-selfie');
+    }
+
+    $preview = $this->actingAs($admin)->getJson(route('admin.users.deletion-impact', $target))
+        ->assertOk()->assertJsonPath('attendance_records', 1)->assertJsonPath('attendance_selfie_files', 1)->json();
+    $this->actingAs($admin)->delete(route('admin.users.delete-permanent', $target), [
+        ...userDeletionPayload($target, $admin), 'impact_fingerprint' => $preview['impact_fingerprint'],
+    ])->assertRedirect(route('admin.users.index'))->assertSessionHas('success');
+
+    expect(DB::table('attendance_records')->where('id', $targetAttendance)->exists())->toBeFalse()
+        ->and(DB::table('attendance_records')->where('id', $otherAttendance)->exists())->toBeTrue()
+        ->and(Storage::disk('local')->exists($targetPhoto))->toBeFalse()
+        ->and(Storage::disk('local')->exists($otherPhoto))->toBeTrue();
+});
+
 it('deletes owned stores and exclusive cashiers but preserves shared cashier and their other store', function () {
     $admin = makeSuperadmin();
     $admin->forceFill(['password' => 'admin-password-123456'])->save();

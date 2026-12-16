@@ -91,7 +91,7 @@ class StoreProfileController extends Controller
         abort_unless($request->user()->stores()->whereKey($store->id)->exists(), 403, 'Bukan anggota toko ini.');
     }
 
-    /** @return array{store_id:int,name:string,owner_name:?string,logo_url:?string,logo_configured:bool} */
+    /** @return array{store_id:int,name:string,owner_name:?string,logo_url:?string,logo_configured:bool,attendance_latitude:?float,attendance_longitude:?float,attendance_radius_m:int} */
     private function payload(Store $store): array
     {
         $logoUrl = $store->logo_path
@@ -105,6 +105,9 @@ class StoreProfileController extends Controller
             'owner_name' => $store->owner_name ?: $store->owner?->name,
             'logo_url' => $logoUrl,
             'logo_configured' => (bool) $store->logo_configured,
+            'attendance_latitude' => $store->attendance_latitude === null ? null : (float) $store->attendance_latitude,
+            'attendance_longitude' => $store->attendance_longitude === null ? null : (float) $store->attendance_longitude,
+            'attendance_radius_m' => (int) $store->attendance_radius_m,
         ];
     }
 }

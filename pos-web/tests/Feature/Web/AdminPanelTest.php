@@ -38,7 +38,7 @@ it('shows platform-wide numbers to a superadmin', function () {
         ->assertOk()
         ->assertInertia(fn (AssertableInertia $page) => $page
             ->component('Admin/Dashboard')
-            ->where('app.web_version', '0.6.0')
+            ->where('app.web_version', '0.7.0')
             ->where('kpi.products', 1)
             ->where('kpi.stores', 1)
             ->has('ops_health.components', 3)

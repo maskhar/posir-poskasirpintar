@@ -143,6 +143,16 @@ it('hard resets selected tenant using new ID, removes only tenant data/files, an
     Storage::disk('local')->put('imports/legacy-preview.csv', 'legacy-unscoped');
     Storage::disk('local')->put("member-avatars/users/{$cashier->id}/avatar.webp", 'profile-photo');
     lifecycleEvidence($this->store, $cashier, "payment-evidence/stores/{$this->store->id}/a.png");
+    $attendanceId = (string) Str::uuid();
+    $attendancePhoto = "attendance/stores/{$this->store->id}/{$attendanceId}/checkin.jpg";
+    DB::table('attendance_records')->insert([
+        'id' => $attendanceId, 'store_id' => $this->store->id, 'user_id' => $cashier->id,
+        'employee_name_snapshot' => $cashier->name, 'role_snapshot' => 'cashier', 'work_date' => '2026-12-16',
+        'check_in_at' => ms(), 'check_in_verification_status' => 'verified',
+        'check_in_photo_path' => $attendancePhoto, 'check_in_photo_sha256' => hash('sha256', 'selfie'),
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
+    Storage::disk('local')->put($attendancePhoto, 'private-selfie');
 
     $this->actingAs($this->superadmin)
         ->getJson(route('admin.stores.lifecycle-impact', $this->store))
@@ -151,7 +161,9 @@ it('hard resets selected tenant using new ID, removes only tenant data/files, an
         ->assertJsonPath('counts.modifier_options', 1)
         ->assertJsonPath('counts.product_modifier_groups', 1)
         ->assertJsonPath('counts.legacy_sync_previews', 1)
-        ->assertJsonPath('counts.web_pos_idempotency', 1);
+        ->assertJsonPath('counts.web_pos_idempotency', 1)
+        ->assertJsonPath('counts.attendance_records', 1)
+        ->assertJsonPath('private_attendance_photos.files', 1);
 
     $oldId = $this->store->id;
     $this->actingAs($this->superadmin)
@@ -169,6 +181,7 @@ it('hard resets selected tenant using new ID, removes only tenant data/files, an
         ->and(DB::table('product_modifier_groups')->where('store_id', $oldId)->count())->toBe(0)
         ->and(DB::table('legacy_sync_previews')->where('store_id', $oldId)->count())->toBe(0)
         ->and(DB::table('web_pos_idempotency')->where('store_id', $oldId)->count())->toBe(0)
+        ->and(DB::table('attendance_records')->where('store_id', $oldId)->count())->toBe(0)
         ->and(DB::table('modifier_groups')->where('store_id', $otherStore->id)->count())->toBe(1)
         ->and(Product::withoutGlobalScopes()->find($otherProduct->id))->not->toBeNull()
         ->and(User::query()->find($cashier->id))->not->toBeNull()
@@ -179,6 +192,7 @@ it('hard resets selected tenant using new ID, removes only tenant data/files, an
 
     expect(Storage::disk('public')->allFiles("media/stores/{$oldId}"))->toBeEmpty()
         ->and(Storage::disk('local')->allFiles("payment-evidence/stores/{$oldId}"))->toBeEmpty()
+        ->and(Storage::disk('local')->allFiles("attendance/stores/{$oldId}"))->toBeEmpty()
         ->and(Storage::disk('local')->allFiles("imports/stores/{$oldId}"))->toBeEmpty()
         ->and(Storage::disk('local')->exists("imports/stores/{$otherStore->id}/keep.csv"))->toBeTrue()
         ->and(Storage::disk('local')->exists('imports/legacy-preview.csv'))->toBeTrue()
