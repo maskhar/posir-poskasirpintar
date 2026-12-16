@@ -8,6 +8,7 @@ use App\Http\Controllers\Web\CategoryController;
 use App\Http\Controllers\Web\DashboardController;
 use App\Http\Controllers\Web\ImportExportController;
 use App\Http\Controllers\Web\PaymentEvidenceController;
+use App\Http\Controllers\Web\PosController;
 use App\Http\Controllers\Web\ProductController;
 use App\Http\Controllers\Web\ProductModifierController;
 use App\Http\Controllers\Web\ReportController;
@@ -52,6 +53,13 @@ Route::middleware('auth')->group(function () {
  */
 Route::middleware(['auth', EnsureOnboardingComplete::class, EnsureStoreSelected::class, 'store'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
+
+    Route::prefix('kasir')->name('pos.')->group(function () {
+        Route::get('/', [PosController::class, 'index'])->name('index');
+        Route::post('sesi/buka', [PosController::class, 'openSession'])->name('sessions.open');
+        Route::post('checkout', [PosController::class, 'checkout'])->middleware('throttle:60,1')->name('checkout');
+        Route::post('sesi/tutup', [PosController::class, 'closeSession'])->name('sessions.close');
+    });
 
     Route::post('toko/aktif/{store}', StoreSwitchController::class)->name('stores.switch');
 

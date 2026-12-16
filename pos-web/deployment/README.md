@@ -1,6 +1,8 @@
 # POSIR - POS Kasir Pintar — Docker DEVELOPMENT
 
-Per 2 Desember 2026, Laravel + API `/api/v1` + dashboard Inertia melayani `app.carubra.com` dalam status development. Nginx mendengarkan `127.0.0.1:37181`; PHP-FPM dan SQLite tidak dipublikasikan. Container web memakai alias Tunnel `dashboard` pada `carubra-network`; route Cloudflare tidak diubah. PHP berada di network privat stack untuk koneksi keluar Google OAuth/release metadata, tanpa alias di network tunnel. Volume `sqlite_data` menyimpan database, `app_storage` menyimpan gambar produk dan runtime storage, `app_key` menyimpan APP_KEY dengan akses PHP saja. Ketiga volume **berbeda** dari volume aplikasi lama.
+Per 16 Desember 2026, satu aplikasi Laravel melayani Dashboard dan Kasir Web di `app.carubra.com`: Dashboard tetap di `/`, POS Kasir Web di `/kasir`, dan API Android di `/api/v1`. Ketiganya memakai autentikasi, outlet, database, serta storage Laravel yang sama. Nginx mendengarkan `127.0.0.1:37181`; PHP-FPM dan SQLite tidak dipublikasikan. Container web memakai alias Tunnel `dashboard` pada `carubra-network`; route Cloudflare tidak diubah. PHP berada di network privat stack untuk koneksi keluar Google OAuth/release metadata, tanpa alias di network tunnel. Volume `sqlite_data` menyimpan database, `app_storage` menyimpan gambar produk dan runtime storage, `app_key` menyimpan APP_KEY dengan akses PHP saja. Ketiga volume **berbeda** dari volume aplikasi lama.
+
+Container dashboard prototype lama pada project `dev-pos-system` tetap terpisah untuk pengembangan lokal di `127.0.0.1:37180`; container tersebut bukan UI publik `app.carubra.com`. Jangan menghapus stack atau named volume lamanya sebelum kebutuhan API/media Android dipastikan dan backup diperiksa.
 
 ## Jalankan deployment saat ini
 

@@ -111,6 +111,12 @@ it('hard resets selected tenant using new ID, removes only tenant data/files, an
         'payload_hash' => str_repeat('a', 64), 'expires_at' => now()->addMinutes(5),
         'created_at' => now(), 'updated_at' => now(),
     ]);
+    DB::table('web_pos_idempotency')->insert([
+        'store_id' => $this->store->id, 'user_id' => $this->owner->id,
+        'idempotency_key' => (string) Str::uuid(), 'request_hash' => str_repeat('b', 64),
+        'sale_id' => (string) Str::uuid(), 'receipt_snapshot' => json_encode(['customer_name' => 'Tenant test']),
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
     $cashier = makeMember($this->store, 'cashier');
     $otherStore = Store::factory()->create(['owner_id' => $this->owner->id, 'name' => 'Toko Kedua']);
     DB::table('modifier_groups')->insert([
@@ -144,7 +150,8 @@ it('hard resets selected tenant using new ID, removes only tenant data/files, an
         ->assertJsonPath('counts.modifier_groups', 1)
         ->assertJsonPath('counts.modifier_options', 1)
         ->assertJsonPath('counts.product_modifier_groups', 1)
-        ->assertJsonPath('counts.legacy_sync_previews', 1);
+        ->assertJsonPath('counts.legacy_sync_previews', 1)
+        ->assertJsonPath('counts.web_pos_idempotency', 1);
 
     $oldId = $this->store->id;
     $this->actingAs($this->superadmin)
@@ -161,6 +168,7 @@ it('hard resets selected tenant using new ID, removes only tenant data/files, an
         ->and(DB::table('modifier_options')->where('store_id', $oldId)->count())->toBe(0)
         ->and(DB::table('product_modifier_groups')->where('store_id', $oldId)->count())->toBe(0)
         ->and(DB::table('legacy_sync_previews')->where('store_id', $oldId)->count())->toBe(0)
+        ->and(DB::table('web_pos_idempotency')->where('store_id', $oldId)->count())->toBe(0)
         ->and(DB::table('modifier_groups')->where('store_id', $otherStore->id)->count())->toBe(1)
         ->and(Product::withoutGlobalScopes()->find($otherProduct->id))->not->toBeNull()
         ->and(User::query()->find($cashier->id))->not->toBeNull()

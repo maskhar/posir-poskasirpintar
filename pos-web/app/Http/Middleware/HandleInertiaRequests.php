@@ -86,6 +86,7 @@ class HandleInertiaRequests extends Middleware
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),
+                'pos_receipt' => fn () => $request->session()->get('pos_receipt'),
             ],
             /*
              * Judul & deskripsi halaman berasal dari server (lihat PageSeo) —

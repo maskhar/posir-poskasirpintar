@@ -5,6 +5,14 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/) & [SemVer](http
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
+### Added — Kasir Web di app.carubra.com
+- Kasir Web tersedia dari menu dashboard pada origin yang sama; akun, outlet aktif, katalog, stok, transaksi, dan sesi berbagi backend Laravel dengan Dashboard dan APK.
+- Checkout web memakai sesi kasir, pembayaran campuran, variasi produk, item manual, validasi stok, idempotensi transaksi, dan struk yang dapat dicetak.
+- Web tidak dapat menutup sesi yang dibuka dari Android; perangkat asal tetap mengelola sesi tersebut.
+- Versi POSIR Web dinaikkan ke 0.4.0; versi APK Android tetap terpisah.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added — Dashboard operasional Superadmin

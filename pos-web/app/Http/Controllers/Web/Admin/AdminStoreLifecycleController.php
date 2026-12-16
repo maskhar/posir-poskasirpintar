@@ -28,7 +28,7 @@ class AdminStoreLifecycleController extends Controller
         'sale_void_approval_requests', 'sale_voids', 'sale_refunds',
         'sale_payment_evidence', 'product_modifier_groups', 'modifier_options',
         'legacy_sync_previews', 'cashier_sale_stock_movements', 'cashier_stock_conflicts',
-        'sync_accepted_envelopes', 'sale_items', 'sales', 'cashflow_entries',
+        'web_pos_idempotency', 'sync_accepted_envelopes', 'sale_items', 'sales', 'cashflow_entries',
         'cashflow_categories', 'cashier_sessions', 'store_pos_settings', 'media',
         'products', 'categories', 'modifier_groups',
     ];

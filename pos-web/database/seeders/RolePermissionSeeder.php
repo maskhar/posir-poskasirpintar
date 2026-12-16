@@ -22,6 +22,7 @@ class RolePermissionSeeder extends Seeder
         'catalog.manage',
         'reports.view',
         'cashier.session',
+        'pos.use',
         'cashflow.manage',
         'sale.void',
     ];
@@ -37,7 +38,7 @@ class RolePermissionSeeder extends Seeder
 
     public const ROLES = [
         'owner' => self::PERMISSIONS, // akses penuh di dalam tokonya
-        'cashier' => ['sync.push', 'sync.pull', 'cashier.session'],
+        'cashier' => ['sync.push', 'sync.pull', 'cashier.session', 'pos.use'],
         User::SUPERADMIN_ROLE => self::PLATFORM_PERMISSIONS,
     ];
 

@@ -172,7 +172,7 @@ export interface SharedProps {
     stores: StoreSummary[]
     current_store: StoreSummary | null
   }
-  flash: { success: string | null; error: string | null }
+  flash: { success: string | null; error: string | null; pos_receipt: PosReceipt | null }
   /** Hanya terisi untuk superadmin — lihat HandleInertiaRequests. */
   platform: { pending_donations: number } | null
   app: { name: string; web_version: string }
@@ -190,4 +190,29 @@ export interface SharedProps {
     url: string
   }
   [key: string]: unknown
+}
+
+export interface PosReceipt {
+  id: string
+  number: string
+  sold_at: number
+  customer_name: string | null
+  cashier_name: string | null
+  subtotal: number
+  discount: number
+  tax: number
+  total: number
+  paid: number
+  change_due: number
+  payment_method: string
+  payment_allocations: Array<{ method: string; amount: number }>
+  items: Array<{
+    name_snapshot: string
+    qty: number
+    price_snapshot: number
+    modifier_total_snapshot: number
+    line_total: number
+    origin: string
+    modifiers_snapshot: unknown
+  }>
 }

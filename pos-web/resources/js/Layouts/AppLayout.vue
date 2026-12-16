@@ -18,6 +18,7 @@ import {
   Shield,
   Store as StoreIcon,
   ReceiptText,
+  ShoppingCart,
   SlidersHorizontal,
   Wallet,
   X,
@@ -37,6 +38,7 @@ const user = computed(() => page.props.auth.user)
 
 const ALL_NAV = [
   { name: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { name: 'pos.index', label: 'Kasir Web', icon: ShoppingCart, permission: 'pos.use' },
   { name: 'products.index', label: 'Produk', icon: Package, permission: 'catalog.manage' },
   { name: 'modifier-groups.index', label: 'Variasi', icon: SlidersHorizontal, permission: 'catalog.manage' },
   { name: 'categories.index', label: 'Kategori', icon: Boxes, permission: 'catalog.manage' },

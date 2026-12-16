@@ -29,13 +29,16 @@ class SalePolicy
         return $this->memberOfCurrentStore($user) && $user->can('reports.view');
     }
 
-    /**
-     * Transaksi dibuat di kasir (Android), bukan di web. Web hanya membaca dan
-     * membatalkan.
-     */
+    /** POS access is distinct from report access; cashiers may sell without revenue reports. */
+    public function usePos(User $user): bool
+    {
+        return $this->memberOfCurrentStore($user) && $user->can('pos.use');
+    }
+
+    /** POS web and Android may create sales; reporting access remains separate. */
     public function create(User $user): bool
     {
-        return false;
+        return $this->usePos($user);
     }
 
     /**
