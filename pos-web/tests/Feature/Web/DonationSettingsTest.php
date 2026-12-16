@@ -6,6 +6,15 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia;
 
+beforeEach(function () {
+    PlatformSettings::put('donation', [
+        'qris_path' => null,
+        'banks' => [],
+        'saweria_url' => null,
+        'note' => null,
+    ]);
+});
+
 /**
  * Cara berdonasi diatur superadmin lewat panel, bukan lewat .env — jadi yang
  * dijaga di sini: hanya superadmin yang boleh mengubahnya, dan yang tersimpan
