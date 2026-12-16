@@ -23,6 +23,7 @@ function pageRoutes(): array
 {
     $skip = [
         'io.export', 'io.template',   // unduhan berkas, bukan halaman Inertia
+        'admin.dashboard.search',     // endpoint JSON, bukan halaman Inertia
         'google.redirect', 'google.callback', // redirect ke Google, bukan halaman
         'login', 'register', 'donate.thanks',  // diuji terpisah / butuh state
         'sanctum.csrf-cookie',        // endpoint token, balasannya 204 tanpa isi
@@ -51,16 +52,19 @@ it('renders every parameterless web page for the store owner', function () {
         // punya toko diarahkan kembali ke dashboard, bukan dirender.
         if ('/'.ltrim($path, '/') === route('stores.unavailable', [], false)) {
             $response->assertRedirect(route('stores.select'));
+
             continue;
         }
         if ('/'.ltrim($path, '/') === route('onboarding.show', [], false)) {
             $response->assertRedirect(route('stores.select'));
+
             continue;
         }
         if ('/'.ltrim($path, '/') === route('stores.create', [], false)) {
             // Factories use legacy accounts with null onboarding state; direct
             // self-service creation must not render for that incomplete state.
             $response->assertForbidden();
+
             continue;
         }
 
@@ -81,10 +85,12 @@ it('renders every parameterless web page for a superadmin', function () {
         // ke panel platform.
         if ('/'.ltrim($path, '/') === route('stores.unavailable', [], false)) {
             $response->assertRedirect(route('admin.dashboard'));
+
             continue;
         }
         if ('/'.ltrim($path, '/') === route('onboarding.show', [], false)) {
             $response->assertRedirect(route('admin.dashboard'));
+
             continue;
         }
 

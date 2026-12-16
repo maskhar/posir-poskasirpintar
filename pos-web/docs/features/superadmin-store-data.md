@@ -1,6 +1,6 @@
 # Data Toko di Panel Superadmin
 
-Versi fitur: **POSIR Web 0.2.0** (terpisah dari versi APK Android).
+Versi fitur: **POSIR Web 0.3.0** (terpisah dari versi APK Android).
 
 ## Impor
 

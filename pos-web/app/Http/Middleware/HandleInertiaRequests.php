@@ -32,7 +32,7 @@ class HandleInertiaRequests extends Middleware
             ...parent::share($request),
             'app' => [
                 'name' => config('app.name'),
-                'web_version' => (string) config('platform.web_version', '0.2.0'),
+                'web_version' => (string) config('platform.web_version', '0.3.0'),
             ],
             'publicRegistration' => (bool) config('platform.public_registration'),
             /*

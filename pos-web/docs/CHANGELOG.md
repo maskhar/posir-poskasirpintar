@@ -5,6 +5,16 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/) & [SemVer](http
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
+### Added — Dashboard operasional Superadmin
+- Dashboard menampilkan status respons backend, query database, dan konfigurasi/akses storage media. Storage remote ditandai belum terverifikasi tanpa uji tulis.
+- Ringkasan outlet aktif/arsip, Owner, grant langganan aktif, slot outlet tambahan, grant kedaluwarsa, dan grant yang akan berakhir dalam 30 hari.
+- Tindak lanjut untuk onboarding tertunda dan akun selesai onboarding tanpa outlet aktif.
+- Pencarian global pengguna dan outlet dibatasi panjang query serta jumlah hasil; hasil tidak menyerialisasi model penuh.
+- Audit aplikasi mencatat mutasi Superadmin berhasil dan ekspor data toko/donasi tanpa menyimpan body request atau kredensial; pencatatan bersifat best-effort, bukan log tahan manipulasi.
+- Versi web dinaikkan ke 0.3.0; versi APK Android tetap terpisah.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added — Impor, ekspor, dan laporan Superadmin

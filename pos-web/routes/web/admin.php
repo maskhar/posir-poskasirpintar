@@ -11,6 +11,8 @@ use App\Http\Controllers\Web\Admin\AdminSubscriptionController;
 use App\Http\Controllers\Web\Admin\AdminSyncController;
 use App\Http\Controllers\Web\Admin\AdminUserController;
 use App\Http\Controllers\Web\Admin\AdminUserLifecycleController;
+use App\Http\Controllers\Web\Admin\AdminGlobalSearchController;
+use App\Http\Middleware\RecordPlatformAdminActivity;
 use App\Http\Middleware\EnsureOnboardingComplete;
 use Illuminate\Support\Facades\Route;
 
@@ -19,11 +21,13 @@ use Illuminate\Support\Facades\Route;
  * sini membaca lintas tenant dan melakukannya secara eksplisit dengan
  * withoutGlobalScope(StoreScope::class) di query masing-masing.
  */
-Route::middleware(['auth', EnsureOnboardingComplete::class, 'superadmin'])
+Route::middleware(['auth', EnsureOnboardingComplete::class, 'superadmin', RecordPlatformAdminActivity::class])
     ->prefix('admin')
     ->name('admin.')
     ->group(function () {
         Route::get('/', AdminDashboardController::class)->name('dashboard');
+        Route::get('pencarian', AdminGlobalSearchController::class)
+            ->middleware('throttle:30,1')->name('dashboard.search');
 
         Route::get('langganan', [AdminSubscriptionController::class, 'index'])->name('subscriptions.index');
         Route::put('langganan/harga', [AdminSubscriptionController::class, 'updatePrice'])->name('subscriptions.price');

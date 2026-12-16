@@ -2,6 +2,9 @@
 
 use App\Actions\Admin\SetSuperadmin;
 use App\Models\Donation;
+use App\Models\OwnerSubscriptionGrant;
+use App\Models\PlatformAdminActivity;
+use App\Models\Store;
 use App\Models\User;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia;
@@ -35,11 +38,79 @@ it('shows platform-wide numbers to a superadmin', function () {
         ->assertOk()
         ->assertInertia(fn (AssertableInertia $page) => $page
             ->component('Admin/Dashboard')
-            ->where('app.web_version', '0.2.0')
+            ->where('app.web_version', '0.3.0')
             ->where('kpi.products', 1)
             ->where('kpi.stores', 1)
+            ->has('ops_health.components', 3)
+            ->where('subscription_summary.active_outlets', 1)
+            ->has('followups.pending_onboarding')
+            ->has('recent_activity')
             ->has('growth.months', 12)
             ->has('revenue.values', 12));
+});
+
+it('shows actionable onboarding counts and recent superadmin activity', function () {
+    $pending = User::factory()->create(['onboarding_status' => 'pending']);
+    $orphan = User::factory()->create(['onboarding_status' => 'completed']);
+    $superadmin = makeSuperadmin();
+
+    PlatformAdminActivity::query()->create([
+        'actor_user_id' => $superadmin->id,
+        'activity_type' => 'mutation',
+        'route_name' => 'admin.stores.archive',
+        'http_method' => 'POST',
+        'subject_type' => 'store',
+        'subject_id' => (string) $this->store->id,
+        'response_status' => 302,
+        'occurred_at' => now(),
+    ]);
+
+    $this->actingAs($superadmin)
+        ->get(route('admin.dashboard'))
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('followups.pending_onboarding', 1)
+            ->where('followups.accounts_without_outlet', 1)
+            ->where('recent_activity.0.action', 'store_archived')
+            ->where('recent_activity.0.actor', $superadmin->name)
+            ->where('recent_activity.0.subject', 'Outlet #'.$this->store->id)
+            ->where('recent_activity.0.status', 'completed'));
+});
+
+it('summarizes active, expiring and expired manual outlet grants accurately', function () {
+    $superadmin = makeSuperadmin();
+    Store::factory()->create(['archived_at' => now()]);
+
+    OwnerSubscriptionGrant::query()->create([
+        'owner_user_id' => $this->owner->id,
+        'slots' => 2,
+        'starts_at' => now()->subDay(),
+        'ends_at' => now()->addDays(10),
+        'status' => 'active',
+        'reason' => 'Test dashboard summary',
+        'created_by_user_id' => $superadmin->id,
+    ]);
+    OwnerSubscriptionGrant::query()->create([
+        'owner_user_id' => $this->owner->id,
+        'slots' => 1,
+        'starts_at' => now()->subMonths(2),
+        'ends_at' => now()->subDay(),
+        'status' => 'active',
+        'reason' => 'Expired test grant',
+        'created_by_user_id' => $superadmin->id,
+    ]);
+
+    $this->actingAs($superadmin)
+        ->get(route('admin.dashboard'))
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('subscription_summary.annual_price', 99000)
+            ->where('subscription_summary.active_outlets', 1)
+            ->where('subscription_summary.archived_outlets', 1)
+            ->where('subscription_summary.active_grants', 1)
+            ->where('subscription_summary.expiring_grants', 1)
+            ->where('subscription_summary.expired_grants', 1)
+            ->where('subscription_summary.granted_slots', 2));
 });
 
 it('serves report details only for the route-bound store in the superadmin area', function () {
@@ -190,6 +261,10 @@ it('exports the filtered donation list as csv', function () {
     $csv = $response->streamedContent();
 
     expect($csv)->toContain('DON-4')->toContain('Ani');
+    expect(PlatformAdminActivity::query()
+        ->where('route_name', 'admin.donations.export')
+        ->where('activity_type', 'sensitive_read')
+        ->count())->toBe(1);
 });
 
 /*

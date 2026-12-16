@@ -3,6 +3,9 @@
 namespace App\Actions\Admin;
 
 use App\Models\Donation;
+use App\Models\OwnerSubscriptionGrant;
+use App\Models\PlatformAdminActivity;
+use App\Models\PlatformSubscriptionSetting;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\Scopes\StoreScope;
@@ -11,6 +14,7 @@ use App\Models\User;
 use App\Support\DisplayTime;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Angka-angka lintas toko untuk halaman ringkasan superadmin.
@@ -39,7 +43,122 @@ class PlatformOverview
             'donations' => $this->donations($months),
             'recent_stores' => $this->recentStores(),
             'recent_donations' => $this->recentDonations(),
+            'subscription_summary' => $this->subscriptionSummary(),
+            'followups' => $this->followups(),
+            'recent_activity' => $this->recentPlatformActivity(),
         ];
+    }
+
+    /** @return array<string,int> */
+    private function subscriptionSummary(): array
+    {
+        $now = now();
+        $active = OwnerSubscriptionGrant::query()
+            ->where('status', 'active')
+            ->where('starts_at', '<=', $now)
+            ->where('ends_at', '>=', $now);
+
+        return [
+            'annual_price' => (int) (PlatformSubscriptionSetting::query()->value('annual_price') ?? 99000),
+            'active_outlets' => Store::query()->whereNull('archived_at')->count(),
+            'archived_outlets' => Store::query()->whereNotNull('archived_at')->count(),
+            'owners' => (int) DB::table('stores')
+                ->whereNotNull('owner_id')
+                ->whereNull('archived_at')
+                ->distinct()
+                ->count('owner_id'),
+            'active_grants' => (clone $active)->count(),
+            'expiring_grants' => (clone $active)
+                ->where('ends_at', '<=', $now->copy()->addDays(30))
+                ->count(),
+            'expired_grants' => OwnerSubscriptionGrant::query()
+                ->where('status', 'active')
+                ->where('ends_at', '<', $now)
+                ->count(),
+            // Grants are manual entitlements, not proof of a collected payment.
+            'granted_slots' => (int) (clone $active)->sum('slots'),
+        ];
+    }
+
+    /** @return array<string,int> */
+    private function followups(): array
+    {
+        $superadminIds = DB::table('model_has_roles')
+            ->join('roles', 'roles.id', '=', 'model_has_roles.role_id')
+            ->where('roles.name', User::SUPERADMIN_ROLE)
+            ->where('model_has_roles.model_type', User::class)
+            ->pluck('model_has_roles.model_id');
+
+        return [
+            'pending_onboarding' => User::query()
+                ->where('onboarding_status', 'pending')
+                ->whereNull('deactivated_at')
+                ->count(),
+            'accounts_without_outlet' => User::query()
+                ->where('onboarding_status', 'completed')
+                ->whereNull('deactivated_at')
+                ->whereNotIn('id', $superadminIds)
+                ->whereNotIn('id', Store::query()->whereNull('archived_at')->select('owner_id'))
+                ->whereDoesntHave('stores', fn ($stores) => $stores->whereNull('stores.archived_at'))
+                ->count(),
+        ];
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function recentPlatformActivity(): array
+    {
+        $activities = PlatformAdminActivity::query()
+            ->latest('occurred_at')
+            ->latest('id')
+            ->limit(12)
+            ->get();
+        $actors = User::query()
+            ->whereIn('id', $activities->pluck('actor_user_id')->filter()->unique())
+            ->get(['id', 'name'])
+            ->keyBy('id');
+
+        return $activities->map(function (PlatformAdminActivity $activity) use ($actors): array {
+            $actions = [
+                'admin.subscriptions.grants.store' => 'grant_created',
+                'admin.subscriptions.grants.update' => 'grant_updated',
+                'admin.subscriptions.grants.revoke' => 'grant_revoked',
+                'admin.subscriptions.price' => 'price_updated',
+                'admin.users.store' => 'owner_created',
+                'admin.users.status' => 'user_status_changed',
+                'admin.users.password-reset' => 'user_password_reset_sent',
+                'admin.users.password-temporary' => 'user_temporary_password_set',
+                'admin.users.superadmin' => 'user_superadmin_changed',
+                'admin.users.delete-permanent' => 'user_deleted',
+                'admin.stores.archive' => 'store_archived',
+                'admin.stores.fresh' => 'store_recreated',
+                'admin.stores.transfer-owner' => 'store_owner_transferred',
+                'admin.stores.hard-reset' => 'store_hard_reset',
+                'admin.stores.delete-permanent' => 'store_deleted',
+                'admin.stores.import.commit' => 'store_imported',
+                'admin.stores.import.preview' => 'store_import_previewed',
+                'admin.stores.members.revoke' => 'store_access_revoked',
+                'admin.stores.export' => 'data_exported',
+                'admin.donations.export' => 'data_exported',
+                'admin.donations.update' => 'donation_reviewed',
+                'admin.donations.settings.update' => 'donation_settings_changed',
+            ];
+            $action = $actions[$activity->route_name] ?? str_replace('.', '_', $activity->route_name);
+            $subject = match ($activity->subject_type) {
+                'store' => 'Outlet #'.$activity->subject_id,
+                'user' => 'Pengguna #'.$activity->subject_id,
+                'owner_subscription_grant' => 'Grant langganan #'.$activity->subject_id,
+                default => $activity->subject_id === null ? 'Platform' : 'Data #'.$activity->subject_id,
+            };
+
+            return [
+                'id' => (string) $activity->id,
+                'action' => $action,
+                'actor' => $actors->get($activity->actor_user_id)?->name,
+                'subject' => $subject,
+                'occurred_at' => $activity->occurred_at?->toIso8601String(),
+                'status' => 'completed',
+            ];
+        })->values()->all();
     }
 
     /** @return array<string,int> */
