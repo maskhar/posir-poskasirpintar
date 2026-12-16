@@ -2,7 +2,9 @@
 
 use App\Models\Product;
 use App\Support\StoreContext;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
@@ -128,4 +130,41 @@ it('rejects committing a preview after the target store was archived by reset', 
         ->assertStatus(409);
 
     expect(Product::withoutGlobalScopes()->where('store_id', $this->store->id)->count())->toBe(0);
+});
+
+it('locks and rechecks the store after initial authorization before applying preview rows', function () {
+    Storage::fake('local');
+    $superadmin = makeSuperadmin();
+    $previewResponse = $this->actingAs($superadmin)
+        ->post(route('admin.stores.import.preview', $this->store), [
+            'dataset' => 'produk',
+            'berkas' => adminCsvUpload("sku,nama,harga\nTEH-01,Teh Tawar,8000\n"),
+        ])
+        ->assertRedirect();
+    $token = $previewResponse->getSession()->get('admin_import_preview')['token'];
+
+    $intercepted = false;
+    $storeId = (int) $this->store->id;
+    DB::listen(function (QueryExecuted $query) use (&$intercepted, $storeId): void {
+        $sql = strtolower($query->sql);
+        if ($intercepted
+            || ! str_contains($sql, 'select exists')
+            || ! str_contains($sql, 'archived_at')
+            || ! in_array($storeId, $query->bindings, true)) {
+            return;
+        }
+
+        // Simulate a concurrent reset after authorizeTarget() reads active,
+        // but before the commit transaction locks and rechecks this store.
+        $intercepted = true;
+        DB::table('stores')->where('id', $storeId)->update(['archived_at' => now()]);
+    });
+
+    $this->actingAs($superadmin)
+        ->post(route('admin.stores.import.commit', $this->store), ['dataset' => 'produk', 'token' => $token])
+        ->assertStatus(409);
+
+    expect($intercepted)->toBeTrue()
+        ->and(Product::withoutGlobalScopes()->where('store_id', $storeId)->count())->toBe(0)
+        ->and(StoreContext::has())->toBeFalse();
 });

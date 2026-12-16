@@ -7,6 +7,7 @@ use App\Http\Controllers\Web\Admin\AdminStoreController;
 use App\Http\Controllers\Web\Admin\AdminStoreDataController;
 use App\Http\Controllers\Web\Admin\AdminStoreImportController;
 use App\Http\Controllers\Web\Admin\AdminStoreLifecycleController;
+use App\Http\Controllers\Web\Admin\AdminStoreReportLifecycleController;
 use App\Http\Controllers\Web\Admin\AdminSubscriptionController;
 use App\Http\Controllers\Web\Admin\AdminSyncController;
 use App\Http\Controllers\Web\Admin\AdminUserController;
@@ -42,6 +43,10 @@ Route::middleware(['auth', EnsureOnboardingComplete::class, 'superadmin', Record
         Route::get('toko/{store}', [AdminStoreController::class, 'show'])->name('stores.show');
         Route::get('toko/{store}/laporan/data', [AdminStoreDataController::class, 'report'])
             ->middleware('throttle:30,1')->name('stores.report');
+        Route::get('toko/{store}/reset-laporan/dampak', [AdminStoreReportLifecycleController::class, 'impact'])
+            ->middleware('throttle:10,1')->name('stores.report-reset.impact');
+        Route::post('toko/{store}/reset-laporan', [AdminStoreReportLifecycleController::class, 'reset'])
+            ->middleware('throttle:2,1')->name('stores.report-reset');
         Route::get('toko/{store}/ekspor', [AdminStoreDataController::class, 'exportAll'])
             ->middleware('throttle:5,1')->name('stores.export');
         Route::post('toko/{store}/impor/pratinjau', [AdminStoreImportController::class, 'preview'])

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { router, useForm, usePage } from '@inertiajs/vue3'
-import { Crown, Pencil, Plus, ReceiptText, Store as StoreIcon } from '@lucide/vue'
+import { computed, ref } from 'vue'
+import { AlertTriangle, Crown, FileWarning, Pencil, Plus, ReceiptText, RotateCcw, Store as StoreIcon, Trash2 } from '@lucide/vue'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import Button from '@/Components/ui/Button.vue'
 import Card from '@/Components/ui/Card.vue'
@@ -24,6 +25,8 @@ const props = defineProps<{
   store: { id: number; name: string; owner_id: number; created_at: string; address?: string | null; phone?: string | null }
   members: Member[]
   can_update: boolean
+  destructive_actions_enabled: boolean
+  can_delete_outlet: boolean
 }>()
 
 const page = usePage<SharedProps>()
@@ -33,6 +36,24 @@ const form = useForm({
   address: props.store.address ?? '',
   phone: props.store.phone ?? '',
 })
+type LifecycleAction = 'report_reset' | 'hard_reset' | 'delete'
+interface LifecycleImpact {
+  store_id: number
+  store_name: string
+  counts: Record<string, number>
+  impact_hash: string
+  warning: string
+  backup_warning: string
+}
+const activeLifecycleAction = ref<LifecycleAction | null>(null)
+const lifecycleImpact = ref<LifecycleImpact | null>(null)
+const lifecycleImpactError = ref('')
+const lifecycleImpactLoading = ref(false)
+const lifecycleForms = {
+  report_reset: useForm({ confirmation_name: '', confirmation_phrase: '', password: '', reason: '', backup_reference: '', acknowledge_irreversible: false, impact_hash: '' }),
+  hard_reset: useForm({ confirmation_name: '', confirmation_phrase: '', password: '', reason: '', backup_reference: '', acknowledge_irreversible: false, impact_hash: '' }),
+  delete: useForm({ confirmation_name: '', confirmation_phrase: '', password: '', reason: '', backup_reference: '', acknowledge_irreversible: false, impact_hash: '' }),
+}
 
 const ROLE_LABELS: Record<string, string> = { owner: 'Pemilik', cashier: 'Kasir' }
 
@@ -41,6 +62,78 @@ function switchOutlet(id: number) {
   // The current page owns store-scoped form state; reset it after switching
   // so fields from the previous outlet cannot be saved to this one.
   router.post(route('stores.switch', id), {}, { preserveScroll: true, preserveState: false })
+}
+
+async function openLifecycleAction(action: LifecycleAction) {
+  activeLifecycleAction.value = action
+  lifecycleImpact.value = null
+  lifecycleImpactError.value = ''
+  lifecycleImpactLoading.value = true
+  const targetForm = lifecycleForms[action]
+  targetForm.reset()
+  targetForm.clearErrors()
+  try {
+    const response = await fetch(route('store.lifecycle-impact'), { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+    const payload = await response.json()
+    if (!response.ok) throw new Error(payload.message || 'Dampak tindakan tidak dapat dimuat.')
+    lifecycleImpact.value = payload as LifecycleImpact
+    targetForm.impact_hash = lifecycleImpact.value.impact_hash
+  } catch (error) {
+    lifecycleImpactError.value = error instanceof Error ? error.message : 'Dampak tindakan tidak dapat dimuat.'
+  } finally {
+    lifecycleImpactLoading.value = false
+  }
+}
+
+function closeLifecycleAction() {
+  activeLifecycleAction.value = null
+  lifecycleImpact.value = null
+  lifecycleImpactError.value = ''
+}
+
+function submitLifecycleAction(action: LifecycleAction) {
+  const targetForm = lifecycleForms[action]
+  if (action === 'report_reset') targetForm.post(route('store.report-reset'), { onFinish: () => targetForm.reset('password') })
+  else if (action === 'hard_reset') targetForm.post(route('store.hard-reset'), { onFinish: () => targetForm.reset('password') })
+  else targetForm.delete(route('store.delete-permanent'), { onFinish: () => targetForm.reset('password') })
+}
+
+function submitActiveLifecycleAction() {
+  if (activeLifecycleAction.value) submitLifecycleAction(activeLifecycleAction.value)
+}
+
+const activeLifecycleForm = computed(() => activeLifecycleAction.value ? lifecycleForms[activeLifecycleAction.value] : null)
+const activeActionPhrase = computed(() => {
+  const prefix = activeLifecycleAction.value === 'report_reset' ? 'LAPORAN' : activeLifecycleAction.value === 'hard_reset' ? 'RESET' : 'HAPUS'
+  return `${prefix} ${props.store.id}`
+})
+const activeActionLabel = computed(() => ({
+  report_reset: 'Reset laporan', hard_reset: 'Hard reset outlet', delete: 'Hapus outlet permanen',
+}[activeLifecycleAction.value ?? 'report_reset']))
+const activeActionSubmitLabel = computed(() => ({
+  report_reset: 'Reset laporan dan buat ID baru', hard_reset: 'Hard reset dan buat outlet baru', delete: 'Hapus outlet permanen',
+}[activeLifecycleAction.value ?? 'report_reset']))
+const activeActionIsProcessing = computed(() => activeLifecycleForm.value?.processing ?? false)
+const activeActionCanSubmit = computed(() => {
+  const form = activeLifecycleForm.value
+  return !!form && props.destructive_actions_enabled && !!lifecycleImpact.value
+    && form.confirmation_name === props.store.name
+    && form.confirmation_phrase === activeActionPhrase.value
+    && !!form.password && form.reason.trim().length >= 10
+    && form.backup_reference.trim().length >= 8 && form.acknowledge_irreversible
+})
+
+const lifecycleLabels: Record<string, string> = {
+  sale_void_approval_requests: 'Permintaan konfirmasi void', sale_voids: 'Void transaksi',
+  sale_refunds: 'Refund', sale_payment_evidence: 'Bukti pembayaran',
+  cashier_sale_stock_movements: 'Pergerakan stok penjualan', cashier_stock_conflicts: 'Konflik stok',
+  web_pos_idempotency: 'Kunci transaksi POS Web', sync_accepted_envelopes: 'Riwayat sinkronisasi',
+  sale_items: 'Rincian transaksi', sales: 'Transaksi', cashflow_entries: 'Arus kas',
+  cashier_sessions: 'Sesi kasir', legacy_sync_previews: 'Pratinjau pemulihan lama',
+  categories: 'Kategori produk', products: 'Produk dan stok', media: 'Gambar dan media produk',
+  cashflow_categories: 'Kategori arus kas', store_pos_settings: 'Pengaturan outlet',
+  discount_vouchers: 'Voucher', modifier_groups: 'Grup variasi',
+  modifier_options: 'Pilihan variasi', product_modifier_groups: 'Hubungan variasi produk',
 }
 </script>
 
@@ -145,6 +238,85 @@ function switchOutlet(id: number) {
           </Button>
         </div>
       </Card>
+    </div>
+
+    <Card title="Pengelolaan data outlet" description="Reset data atau hapus outlet. Tindakan ini permanen dan memutus antrean sinkronisasi dari ID lama." class="mt-5 border-danger/40">
+      <div class="space-y-4">
+        <div class="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm text-ink">
+          <p class="font-semibold">Sebelum melanjutkan</p>
+          <p class="mt-1 text-xs text-ink-muted">Hubungkan semua perangkat dan pastikan antrean transaksi sudah tersinkron. Simpan backup database dan storage di luar server. Reset membuat outlet pengganti dengan ID baru; data lokal lama tidak akan disinkronkan ke outlet baru.</p>
+        </div>
+        <div v-if="!destructive_actions_enabled" class="rounded-xl border border-border bg-surface-sunken p-3 text-xs text-ink-muted">
+          Aksi dinonaktifkan. Operator harus memverifikasi backup lalu mengaktifkan <code>STORE_DESTRUCTIVE_ACTIONS_ENABLED</code> pada deployment.
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <Button type="button" variant="danger" :disabled="!can_update || !destructive_actions_enabled" @click="openLifecycleAction('report_reset')">
+            <FileWarning class="size-4" aria-hidden="true" /> Reset laporan
+          </Button>
+          <Button type="button" variant="danger" :disabled="!can_update || !destructive_actions_enabled" @click="openLifecycleAction('hard_reset')">
+            <RotateCcw class="size-4" aria-hidden="true" /> Hard reset outlet
+          </Button>
+          <Button type="button" variant="danger" :disabled="!can_update || !can_delete_outlet || !destructive_actions_enabled" @click="openLifecycleAction('delete')">
+            <Trash2 class="size-4" aria-hidden="true" /> Hapus outlet permanen
+          </Button>
+        </div>
+        <p v-if="!can_delete_outlet" class="text-xs text-ink-muted">Outlet terakhir tidak dapat dihapus di sini agar akun Owner tidak terkunci tanpa outlet.</p>
+      </div>
+    </Card>
+
+    <div v-if="activeLifecycleAction" class="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/60 p-4" role="dialog" aria-modal="true" :aria-label="activeActionLabel">
+      <section class="my-auto w-full max-w-2xl rounded-2xl border border-danger/40 bg-surface-raised p-5 shadow-2xl">
+        <div class="mb-4 flex items-start gap-3">
+          <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-danger/10 text-danger"><AlertTriangle class="size-5" aria-hidden="true" /></span>
+          <div class="min-w-0 flex-1">
+            <h2 class="text-base font-semibold text-ink">{{ activeActionLabel }} · {{ store.name }}</h2>
+            <p class="mt-1 text-sm text-ink-muted">
+              {{ activeLifecycleAction === 'report_reset' ? 'Laporan transaksi dihapus dari outlet aktif. Produk, stok, variasi, voucher, dan pengaturan dipindahkan ke outlet dengan ID baru.' : activeLifecycleAction === 'hard_reset' ? 'Semua data outlet, termasuk produk, gambar, transaksi, sesi, dan pengaturan akan dihapus. Outlet pengganti memakai ID baru.' : 'Outlet dan seluruh data tenant dihapus permanen. Akun Owner, akun anggota/kasir, dan outlet lain tidak ikut dihapus; anggota tanpa outlet lain kehilangan akses POS sampai ditambahkan ke outlet aktif.' }}
+            </p>
+          </div>
+        </div>
+
+        <div v-if="lifecycleImpactLoading" class="rounded-xl border border-border p-4 text-sm text-ink-muted" role="status">Memuat jumlah data terdampak…</div>
+        <div v-else-if="lifecycleImpactError" class="space-y-3 rounded-xl border border-danger/40 bg-danger/10 p-4">
+          <p class="text-sm text-danger" role="alert">{{ lifecycleImpactError }}</p>
+          <Button type="button" variant="outline" @click="openLifecycleAction(activeLifecycleAction!)">Muat ulang</Button>
+        </div>
+        <form v-else-if="lifecycleImpact && activeLifecycleForm" class="mt-4 space-y-3" @submit.prevent="submitActiveLifecycleAction">
+          <p class="rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs text-ink">{{ lifecycleImpact.warning }} {{ lifecycleImpact.backup_warning }}</p>
+          <div class="max-h-36 overflow-y-auto rounded-xl border border-border p-3">
+            <p class="mb-2 text-xs font-semibold text-ink">Jumlah data saat ini</p>
+            <ul class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-ink-muted sm:grid-cols-3">
+              <li v-for="(count, table) in lifecycleImpact.counts" :key="table">{{ lifecycleLabels[table] ?? table }}: {{ count.toLocaleString('id-ID') }}</li>
+            </ul>
+          </div>
+
+          <FormField label="Ketik nama outlet persis" :error="activeLifecycleForm.errors.confirmation_name" required>
+            <Input v-model.trim="activeLifecycleForm.confirmation_name" autocomplete="off" :invalid="!!activeLifecycleForm.errors.confirmation_name" />
+          </FormField>
+          <FormField label="Ketik frasa konfirmasi" :hint="`Ketik persis: ${activeActionPhrase}`" :error="activeLifecycleForm.errors.confirmation_phrase" required>
+            <Input v-model.trim="activeLifecycleForm.confirmation_phrase" autocomplete="off" :invalid="!!activeLifecycleForm.errors.confirmation_phrase" />
+          </FormField>
+          <FormField label="Password Owner saat ini" :error="activeLifecycleForm.errors.password" required>
+            <Input v-model="activeLifecycleForm.password" type="password" autocomplete="current-password" :invalid="!!activeLifecycleForm.errors.password" />
+          </FormField>
+          <FormField label="Alasan tindakan" :error="activeLifecycleForm.errors.reason" hint="Minimal 10 karakter; dicatat pada audit. " required>
+            <textarea v-model.trim="activeLifecycleForm.reason" rows="2" class="w-full rounded-xl border border-border-strong bg-surface-raised p-3 text-sm text-ink focus:border-brand focus:outline-none" />
+          </FormField>
+          <FormField label="Referensi backup eksternal" :error="activeLifecycleForm.errors.backup_reference" hint="Contoh: tiket backup atau nama berkas backup; minimal 8 karakter." required>
+            <Input v-model.trim="activeLifecycleForm.backup_reference" autocomplete="off" :invalid="!!activeLifecycleForm.errors.backup_reference" />
+          </FormField>
+          <label class="flex items-start gap-2 rounded-xl border border-danger/30 p-3 text-xs text-ink">
+            <input v-model="activeLifecycleForm.acknowledge_irreversible" type="checkbox" class="mt-0.5 size-4 accent-red-600" />
+            <span>Saya memahami tindakan ini permanen, sudah memastikan sinkronisasi perangkat dan memiliki backup di luar sistem.</span>
+          </label>
+          <div class="flex flex-wrap justify-end gap-2 pt-1">
+            <Button type="button" variant="ghost" :disabled="activeActionIsProcessing" @click="closeLifecycleAction">Batal</Button>
+            <Button type="submit" variant="danger" :disabled="!activeActionCanSubmit || activeActionIsProcessing">
+              {{ activeActionIsProcessing ? 'Memproses…' : activeActionSubmitLabel }}
+            </Button>
+          </div>
+        </form>
+      </section>
     </div>
   </AppLayout>
 </template>

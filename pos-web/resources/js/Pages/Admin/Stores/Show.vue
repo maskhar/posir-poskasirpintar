@@ -67,6 +67,14 @@ interface LifecycleImpact {
   warning: string
   backup_warning: string
 }
+interface ReportResetImpact {
+  store_id: number
+  store_name: string
+  archived: boolean
+  counts: Record<string, number>
+  impact_fingerprint: string
+  warning: string
+}
 
 const props = defineProps<{
   store: { id: number; name: string; owner: { id: number; name: string; email: string } | null; created_at: string | null; archived_at: string | null; replacement_store_id: number | null }
@@ -91,6 +99,11 @@ const freshForm = useForm({ name: '', member_ids: [] as number[] })
 const transferForm = useForm({ owner_user_id: '' as string | number })
 const hardResetOpen = ref(false)
 const permanentDeleteOpen = ref(false)
+const reportResetOpen = ref(false)
+const reportResetImpact = ref<ReportResetImpact | null>(null)
+const reportResetLoading = ref(false)
+const reportResetError = ref('')
+const reportResetForm = useForm({ confirmation_name: '', confirmation_phrase: '', password: '', reason: '', backup_reference: '', impact_fingerprint: '', acknowledge_irreversible: false })
 const lifecycleImpact = ref<LifecycleImpact | null>(null)
 const lifecycleImpactRows = computed(() => lifecycleImpact.value ? [
   ['Produk', lifecycleImpact.value.counts.products],
@@ -140,6 +153,16 @@ const REPORT_LABELS: Record<string, string> = {
   void_amount: 'Nilai void', open_count: 'Open bill', refund_amount: 'Nominal refund historis',
   cashflow_income: 'Arus kas masuk', cashflow_expense: 'Arus kas keluar',
 }
+const REPORT_RESET_LABELS: Record<string, string> = {
+  sale_void_approval_requests: 'Permintaan konfirmasi void', sale_voids: 'Void', sale_refunds: 'Refund',
+  sale_payment_evidence: 'Bukti pembayaran', cashier_sale_stock_movements: 'Mutasi stok transaksi',
+  cashier_stock_conflicts: 'Konflik stok', web_pos_idempotency: 'Idempotensi POS Web',
+  sync_accepted_envelopes: 'Riwayat sinkronisasi', sale_items: 'Item transaksi', sales: 'Transaksi',
+  cashflow_entries: 'Arus kas', cashier_sessions: 'Sesi kasir', legacy_sync_previews: 'Pratinjau pemulihan',
+}
+const reportResetImpactRows = computed(() => Object.entries(reportResetImpact.value?.counts ?? {})
+  .filter(([table]) => table in REPORT_RESET_LABELS)
+  .map(([table, count]) => [REPORT_RESET_LABELS[table], count] as const))
 const reportSummaryRows = computed(() => Object.entries(report.value?.summary ?? {}).map(([key, value]) => ({
   label: REPORT_LABELS[key] ?? key.replaceAll('_', ' ').replace(/\b\p{L}/gu, (letter) => letter.toLocaleUpperCase('id-ID')),
   value: typeof value === 'number' && /(gross_sales|revenue|omzet|amount|cashflow_income|cashflow_expense)/i.test(key) ? formatRupiah(value) : value ?? '—',
@@ -185,6 +208,33 @@ function commitImport() {
 function reportMethodName(method: string) { return METHOD_LABELS[method] ?? method }
 const reportSales = computed(() => Array.isArray(report.value?.sales) ? report.value.sales : (report.value?.sales as Paginated<SaleRow> | undefined)?.data ?? [])
 const reportPayments = computed(() => report.value?.payment_totals ?? [])
+
+async function openReportReset() {
+  reportResetOpen.value = true
+  reportResetImpact.value = null
+  reportResetError.value = ''
+  reportResetForm.reset()
+  reportResetLoading.value = true
+  try {
+    const response = await fetch(route('admin.stores.report-reset.impact', props.store.id), {
+      headers: { Accept: 'application/json' },
+      credentials: 'same-origin',
+    })
+    if (!response.ok) throw new Error('Ringkasan dampak reset laporan gagal dimuat.')
+    reportResetImpact.value = await response.json() as ReportResetImpact
+    reportResetForm.impact_fingerprint = reportResetImpact.value.impact_fingerprint
+  } catch (error) {
+    reportResetError.value = error instanceof Error ? error.message : 'Ringkasan dampak reset laporan gagal dimuat.'
+  } finally {
+    reportResetLoading.value = false
+  }
+}
+function submitReportReset() {
+  reportResetForm.post(route('admin.stores.report-reset', props.store.id), {
+    preserveScroll: true,
+    onSuccess: () => { reportResetOpen.value = false; reportResetForm.reset(); void loadStoreReport() },
+  })
+}
 
 function archiveStore() {
   archiveForm.confirmation = 'ARSIPKAN'
@@ -341,6 +391,7 @@ function closeLifecycleAction() {
 
       <Card title="Laporan toko" description="Ringkasan dan rincian transaksi untuk toko ini saja.">
         <template #actions>
+          <Button v-if="!isArchived" variant="danger" :disabled="!destructive_actions_enabled" @click="openReportReset"><RotateCcw class="size-4" aria-hidden="true" />Reset laporan</Button>
           <a :href="route('admin.stores.export', store.id)" class="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-brand px-4 text-sm font-medium text-brand-ink transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
             <Download class="size-4" aria-hidden="true" />Ekspor semua data
           </a>
@@ -391,6 +442,27 @@ function closeLifecycleAction() {
             </section>
           </template>
         </div>
+      </Card>
+
+      <Card v-if="reportResetOpen" title="Reset laporan toko" description="Reset membuat ID outlet baru untuk menolak antrean APK lama; katalog dan konfigurasi dipertahankan.">
+        <div v-if="reportResetLoading" class="text-sm text-ink-muted" role="status">Memuat ringkasan dampak…</div>
+        <div v-else-if="reportResetImpact" class="space-y-4">
+          <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4" aria-label="Jumlah data laporan yang akan dihapus">
+            <p v-for="[label, count] in reportResetImpactRows" :key="label" class="rounded-xl border border-border bg-surface-raised p-3 text-sm"><span class="block text-xs text-ink-muted">{{ label }}</span><strong class="tabular-nums">{{ formatNumber(count) }}</strong></p>
+          </div>
+          <p class="rounded-xl border border-danger/40 bg-danger/10 p-3 text-sm text-ink" role="alert">{{ reportResetImpact.warning }}</p>
+          <form class="space-y-3" @submit.prevent="submitReportReset">
+            <label class="block space-y-1.5"><span class="text-sm font-medium text-ink">Ketik nama toko persis: {{ store.name }}</span><Input v-model="reportResetForm.confirmation_name" autocomplete="off" required :invalid="!!reportResetForm.errors.confirmation_name" /><span v-if="reportResetForm.errors.confirmation_name" class="text-xs text-danger" role="alert">{{ reportResetForm.errors.confirmation_name }}</span></label>
+            <label class="block space-y-1.5"><span class="text-sm font-medium text-ink">Ketik RESET LAPORAN {{ store.id }}</span><Input v-model="reportResetForm.confirmation_phrase" autocomplete="off" required :invalid="!!reportResetForm.errors.confirmation_phrase" /><span v-if="reportResetForm.errors.confirmation_phrase" class="text-xs text-danger" role="alert">{{ reportResetForm.errors.confirmation_phrase }}</span></label>
+            <label class="block space-y-1.5"><span class="text-sm font-medium text-ink">Password Superadmin saat ini</span><Input v-model="reportResetForm.password" type="password" autocomplete="current-password" required :invalid="!!reportResetForm.errors.password" /><span v-if="reportResetForm.errors.password" class="text-xs text-danger" role="alert">{{ reportResetForm.errors.password }}</span></label>
+            <label class="block space-y-1.5"><span class="text-sm font-medium text-ink">Alasan reset</span><textarea v-model="reportResetForm.reason" required minlength="10" maxlength="1000" rows="3" class="min-h-20 w-full rounded-xl border border-border-strong bg-surface-raised p-3 text-sm text-ink focus:border-brand focus:outline-none" /><span v-if="reportResetForm.errors.reason" class="text-xs text-danger" role="alert">{{ reportResetForm.errors.reason }}</span></label>
+            <label class="block space-y-1.5"><span class="text-sm font-medium text-ink">Referensi backup eksternal terverifikasi</span><Input v-model="reportResetForm.backup_reference" autocomplete="off" required minlength="8" maxlength="255" placeholder="ID backup / lokasi arsip terverifikasi" :invalid="!!reportResetForm.errors.backup_reference" /><span v-if="reportResetForm.errors.backup_reference" class="text-xs text-danger" role="alert">{{ reportResetForm.errors.backup_reference }}</span></label>
+            <label class="flex min-h-11 items-start gap-3 text-sm text-ink"><input v-model="reportResetForm.acknowledge_irreversible" type="checkbox" class="mt-1 size-4 rounded border-border-strong text-danger focus:ring-danger" required /><span>Saya paham riwayat transaksi, laporan, sesi kasir, void/refund, bukti pembayaran, dan arus kas outlet lama akan dihapus. Produk, variasi, stok, gambar katalog, dan pengaturan dipertahankan dengan ID outlet baru.</span></label>
+            <p v-if="reportResetForm.errors.acknowledge_irreversible" role="alert" class="text-sm text-danger">{{ reportResetForm.errors.acknowledge_irreversible }}</p>
+            <div class="flex flex-wrap gap-2"><Button type="submit" variant="danger" :disabled="reportResetForm.processing || !destructive_actions_enabled || reportResetImpact.archived || !reportResetForm.impact_fingerprint || reportResetForm.confirmation_name !== store.name || reportResetForm.confirmation_phrase !== `RESET LAPORAN ${store.id}` || !reportResetForm.password || reportResetForm.reason.length < 10 || reportResetForm.backup_reference.length < 8 || !reportResetForm.acknowledge_irreversible">{{ reportResetForm.processing ? 'Mereset…' : 'Reset laporan dan rotasi ID outlet' }}</Button><Button variant="ghost" :disabled="reportResetForm.processing" @click="reportResetOpen = false; reportResetForm.reset()">Batal</Button></div>
+          </form>
+        </div>
+        <div v-else class="space-y-3"><p role="alert" class="text-sm text-danger">{{ reportResetError || 'Ringkasan dampak belum tersedia.' }}</p><Button variant="outline" @click="openReportReset">Coba lagi</Button><Button variant="ghost" @click="reportResetOpen = false">Tutup</Button></div>
       </Card>
 
       <Card title="Impor data toko" description="Unggah CSV/XLSX, periksa pratinjau, lalu terapkan ke toko ini.">

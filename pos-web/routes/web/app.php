@@ -16,6 +16,7 @@ use App\Http\Controllers\Web\ReportController;
 use App\Http\Controllers\Web\SaleController;
 use App\Http\Controllers\Web\SaleRefundController;
 use App\Http\Controllers\Web\StoreMemberController;
+use App\Http\Controllers\Web\StoreLifecycleController;
 use App\Http\Controllers\Web\StoreCreationController;
 use App\Http\Controllers\Web\StoreSelectionController;
 use App\Http\Controllers\Web\StoreSettingsController;
@@ -143,6 +144,14 @@ Route::middleware(['auth', EnsureOnboardingComplete::class, EnsureStoreSelected:
     // Pengaturan toko
     Route::get('toko', [StoreSettingsController::class, 'edit'])->name('store.edit');
     Route::put('toko', [StoreSettingsController::class, 'update'])->name('store.update');
+    Route::get('toko/lifecycle-impact', [StoreLifecycleController::class, 'impact'])
+        ->middleware('throttle:10,1')->name('store.lifecycle-impact');
+    Route::post('toko/reset-laporan', [StoreLifecycleController::class, 'reportReset'])
+        ->middleware('throttle:2,1')->name('store.report-reset');
+    Route::post('toko/reset-permanen', [StoreLifecycleController::class, 'hardReset'])
+        ->middleware('throttle:2,1')->name('store.hard-reset');
+    Route::delete('toko/hapus-permanen', [StoreLifecycleController::class, 'deletePermanent'])
+        ->middleware('throttle:2,1')->name('store.delete-permanent');
     Route::get('toko/struk-qris', [StoreReceiptSettingsController::class, 'edit'])->name('store.receipt-settings.edit');
     Route::post('toko/struk-qris', [StoreReceiptSettingsController::class, 'update'])->name('store.receipt-settings.update');
     Route::put('toko/struk-qris', [StoreReceiptSettingsController::class, 'update']);

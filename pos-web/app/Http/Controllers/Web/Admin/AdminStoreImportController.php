@@ -82,7 +82,22 @@ class AdminStoreImportController extends Controller
             ]);
         }
 
-        $result = $this->withStore($store, fn () => $commit->handle($dataset, $token));
+        $result = DB::transaction(function () use ($store, $dataset, $token, $commit): array {
+            // SQLite ignores FOR UPDATE; take a no-op write lock before
+            // rechecking activity, so rotation cannot archive this ID mid-import.
+            if (DB::connection()->getDriverName() === 'sqlite') {
+                DB::table('stores')->where('id', $store->id)
+                    ->update(['archived_at' => DB::raw('archived_at')]);
+            }
+
+            $lockedStore = Store::query()->whereKey($store->id)->lockForUpdate()->first();
+            abort_unless($lockedStore !== null && $lockedStore->archived_at === null, 409,
+                'Toko tidak aktif. Pratinjau impor tidak dapat diterapkan.');
+
+            // CommitImport also uses a transaction; Laravel nests it in this
+            // transaction so tenant lock spans every row written by importer.
+            return $this->withStore($lockedStore, fn () => $commit->handle($dataset, $token));
+        });
         Session::forget(self::SESSION_PREFIX.'.'.$token);
 
         $message = "{$result['applied']} baris diterapkan.";

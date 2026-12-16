@@ -21,6 +21,7 @@ const status = ref(props.filters.status)
 const COLUMNS = [
   { key: 'opened_at', label: 'Dibuka' },
   { key: 'opened_by', label: 'Kasir', hideOnMobile: true },
+  { key: 'closed_at', label: 'Ditutup' },
   { key: 'orders_count', label: 'Transaksi', align: 'right' as const, hideOnMobile: true },
   { key: 'revenue', label: 'Omzet', align: 'right' as const },
   { key: 'difference', label: 'Selisih laci', align: 'right' as const },
@@ -73,6 +74,10 @@ watch(status, () => {
         </template>
         <template #cell-opened_by="{ row }">
           <span class="text-ink-muted">{{ row.opened_by ?? '—' }}</span>
+        </template>
+        <template #cell-closed_at="{ row }">
+          <span v-if="row.closed_at !== null" class="text-ink-muted">{{ formatDateTime(row.closed_at) }}</span>
+          <span v-else class="text-ink-subtle">—</span>
         </template>
         <template #cell-orders_count="{ row }">
           <span class="text-ink-muted tabular-nums">{{ formatNumber(row.orders_count ?? 0) }}</span>

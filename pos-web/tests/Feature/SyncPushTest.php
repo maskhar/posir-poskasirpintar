@@ -1,9 +1,13 @@
 <?php
 
 use App\Actions\Sale\VoidSale;
+use App\Actions\Sync\PushChanges;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\Store;
+use App\Support\StoreContext;
+use App\Sync\RejectReason;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\Sanctum;
 
@@ -99,6 +103,37 @@ it('accepts a push when the source outlet matches the active outlet', function (
         'id' => 'prod-source-match',
         'store_id' => $this->store->id,
     ]);
+});
+
+it('rejects an in-flight stale push after the outlet is archived', function (): void {
+    $change = envelope('products', 'insert', productPayload(['id' => 'prod-after-outlet-reset']), 'obx-after-outlet-reset');
+    $push = app(PushChanges::class);
+    StoreContext::set($this->store); // Snapshot set by middleware before lifecycle reset.
+
+    try {
+        expect($push->handle([$change])['acked'])->toContain('obx-after-outlet-reset');
+
+        // Simulate the reset committing after middleware passed but before an old
+        // request starts applying its next envelope. Reset removes tenant rows and
+        // prior acknowledgements while archiving the old ID.
+        DB::table('sync_accepted_envelopes')->where('store_id', $this->store->id)->delete();
+        DB::table('products')->where('store_id', $this->store->id)->delete();
+        DB::table('stores')->where('id', $this->store->id)->update(['archived_at' => now()]);
+
+        $result = $push->handle([$change]);
+
+        expect($result['acked'])->toBeEmpty()
+            ->and($result['rejected'])->toBe([
+                ['id' => 'obx-after-outlet-reset', 'reason' => RejectReason::ForbiddenEntity->value],
+            ]);
+        $this->assertDatabaseMissing('products', ['id' => 'prod-after-outlet-reset']);
+        $this->assertDatabaseMissing('sync_accepted_envelopes', [
+            'store_id' => $this->store->id,
+            'envelope_id' => 'obx-after-outlet-reset',
+        ]);
+    } finally {
+        StoreContext::clear();
+    }
 });
 
 it('rejects untagged legacy queues without applying or acknowledging them', function () {
@@ -738,7 +773,7 @@ it('denies a cashier changes to another cashiers sale, items and session even on
 });
 
 it('validates opening cash and preserves legacy Owner session rows with null cashier name', function () {
-    \App\Support\StoreContext::clear();
+    StoreContext::clear();
     $session = syncCashierSessionPayload('session-zero-float-owner');
     $session['opening_cash'] = 0;
     $session['opened_by'] = null;

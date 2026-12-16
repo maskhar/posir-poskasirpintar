@@ -6,14 +6,16 @@ use App\Models\CashflowEntry;
 use App\Models\CashierSession;
 use App\Models\Product;
 use App\Models\Sale;
-use App\Models\SaleRefund;
 use App\Models\SaleItem;
+use App\Models\SaleRefund;
+use App\Models\SaleVoid;
 use App\Models\SyncModel;
 use App\Support\DisplayTime;
-use App\Support\StoreContext;
 use App\Support\SalePaymentAllocation;
+use App\Support\StoreContext;
 use App\Sync\RejectReason;
 use App\Sync\SyncRejection;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -59,9 +61,13 @@ class PushChanges
                 }
 
                 DB::transaction(function () use ($envelope, $id, $originDevice, $cashier, $openSalesAtStart, $batchSaleStates, $snapshotOnlyNew): void {
+                    // Serialize every push envelope with outlet reset/archive.
+                    // Middleware only checks the outlet at request entry; a reset
+                    // can archive it before this transaction starts.
+                    $storeId = $this->lockActiveStoreForPush();
                     $hash = $this->envelopeHash($envelope);
                     $accepted = DB::table('sync_accepted_envelopes')
-                        ->where('store_id', StoreContext::id())
+                        ->where('store_id', $storeId)
                         ->where('actor_user_id', Auth::id())
                         ->where('envelope_id', $id)
                         ->lockForUpdate()
@@ -76,15 +82,8 @@ class PushChanges
 
                     if ($snapshotOnlyNew) {
                         // ApplyChange normally permits LWW update. Recovery may
-                        // ONLY add absent rows; serialize against normal sync
-                        // and re-check inside the envelope transaction.
-                        $storeId = StoreContext::id();
-                        if (DB::connection()->getDriverName() === 'sqlite') {
-                            DB::table('stores')->where('id', $storeId)
-                                ->update(['archived_at' => DB::raw('archived_at')]);
-                        } else {
-                            DB::table('stores')->where('id', $storeId)->lockForUpdate()->first();
-                        }
+                        // ONLY add absent rows; the outlet is already locked
+                        // and checked inside this envelope transaction.
                         $class = config('sync.entities.'.($envelope['entity'] ?? ''));
                         $entityId = $envelope['payload']['id'] ?? null;
                         if (! $class || ! is_string($entityId)
@@ -141,6 +140,32 @@ class PushChanges
         }
 
         return ['acked' => $acked, 'rejected' => $rejected];
+    }
+
+    /**
+     * Lock active outlet before inspecting acknowledgements or mutating data.
+     * SQLite ignores FOR UPDATE, so a no-op write acquires its writer lock.
+     */
+    private function lockActiveStoreForPush(): int
+    {
+        $storeId = StoreContext::id();
+        if ($storeId === null) {
+            throw new SyncRejection(RejectReason::ForbiddenEntity);
+        }
+
+        $query = DB::table('stores')->where('id', $storeId);
+        if (DB::connection()->getDriverName() === 'sqlite') {
+            $query->update(['archived_at' => DB::raw('archived_at')]);
+            $store = DB::table('stores')->where('id', $storeId)->first(['id', 'archived_at']);
+        } else {
+            $store = $query->lockForUpdate()->first(['id', 'archived_at']);
+        }
+
+        if ($store === null || $store->archived_at !== null) {
+            throw new SyncRejection(RejectReason::ForbiddenEntity);
+        }
+
+        return (int) $store->id;
     }
 
     private function cashierChangePriority(array $change): int
@@ -365,6 +390,7 @@ class PushChanges
                 && (! is_string($payload['product_id']) || ! Str::isUuid($payload['product_id']))) {
                 return false;
             }
+
             return in_array($op, ['insert', 'update', 'delete'], true);
         }
         if ($sale->status === 'completed' && $sale->deleted_at === null) {
@@ -377,6 +403,7 @@ class PushChanges
                 || ! is_int($payload['price_snapshot'] ?? null) || $payload['price_snapshot'] < 0)) {
                 return false;
             }
+
             return $op === 'insert' || isset($batchSaleStates['completing'][$saleId]);
         }
 
@@ -419,10 +446,10 @@ class PushChanges
             ->whereIn('status', ['completed', 'void'])
             ->whereNull('deleted_at')
             ->get()->sum(fn (Sale $sale) => $sale->netCashTender());
-        $voidCashReturned = (int) \App\Models\SaleVoid::query()
+        $voidCashReturned = (int) SaleVoid::query()
             ->where('store_id', StoreContext::id())
             ->whereHas('sale', fn ($query) => $query->where('session_id', $session->id))
-            ->where('voided_at', '<=', \Carbon\Carbon::createFromTimestampMs((int) $payload['closed_at']))
+            ->where('voided_at', '<=', Carbon::createFromTimestampMs((int) $payload['closed_at']))
             ->sum('cash_returned_amount');
         $manualIn = (int) CashflowEntry::query()
             ->where('session_id', $session->id)

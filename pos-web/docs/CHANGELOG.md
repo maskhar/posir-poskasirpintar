@@ -5,6 +5,16 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/) & [SemVer](http
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-16
+
+### Added — Siklus outlet dan waktu tutup sesi
+- Riwayat sesi kasir menampilkan waktu tutup di samping waktu buka.
+- Owner dapat mereset laporan dengan ID outlet baru sambil mempertahankan katalog, stok, variasi, gambar, anggota, voucher, dan pengaturan.
+- Pengaturan outlet menyediakan Hard Reset dan penghapusan permanen outlet; penghapusan outlet terakhir diblokir agar akun Owner tidak terkunci.
+- Superadmin dapat mereset laporan dari detail toko dengan konfirmasi dan ringkasan dampak.
+- Semua aksi destruktif memakai password ulang, konfirmasi nama/frasa, alasan, referensi backup, pemeriksaan dampak, dan flag deployment yang default nonaktif.
+- Versi POSIR Web dinaikkan ke 0.6.0; versi APK Android tidak berubah.
+
 ## [0.5.0] - 2026-12-16
 
 ### Added — Kasir Web dan pengaturan checkout terpadu

@@ -45,6 +45,9 @@ class StoreSettingsController extends Controller
                         ->whereNull('stores.archived_at')->exists(),
             ]),
             'can_update' => request()->user()->can('update', $store),
+            'destructive_actions_enabled' => (bool) config('store_lifecycle.destructive_enabled'),
+            'can_delete_outlet' => request()->user()->stores()
+                ->wherePivot('role', 'owner')->whereNull('stores.archived_at')->count() > 1,
         ]);
     }
 
