@@ -11,7 +11,8 @@ Tiap phase = satu rilis minor.
 - PPN/PB1, pembulatan, metode pembayaran, dan voucher memakai pengaturan outlet tersinkron serta cache terpisah per outlet.
 - Snapshot transaksi menyimpan jenis/nilai diskon, voucher, pajak, dan pembulatan untuk sinkronisasi serta laporan.
 - Metode pembayaran POS hanya menampilkan metode yang diaktifkan untuk outlet.
-- Build target: `versionName=0.3.40`, `versionCode=340`; APK belum dibangun.
+- Build target: `versionName=0.3.40`, `versionCode=340`; APK debug dibangun di `output/apk/posir-v0.3.40-checkout-settings-debug.apk`.
+- APK debug belum diuji pada perangkat; rilis produksi tetap membutuhkan keystore produksi yang cocok.
 
 ## [0.3.39]
 
